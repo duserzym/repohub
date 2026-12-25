@@ -24,6 +24,9 @@
         },
         {
           "url": "https://*"
+        },
+        {
+          "url": "x-apple.systempreferences:*"
         }
       ]
     },
@@ -32,6 +35,9 @@
       "allow": [
         {
           "url": "https://api.github.com/*"
+        },
+        {
+          "url": "https://api.anthropic.com/*"
         },
         {
           "url": "https://github.com/login/*"

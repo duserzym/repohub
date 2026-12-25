@@ -1,0 +1,12 @@
+{
+  "build": {
+    "beforeDevCommand": "node scripts/build-voice.mjs && npm run dev",
+    "beforeBuildCommand": "node scripts/build-voice.mjs && npm run build"
+  },
+  "bundle": {
+    "externalBin": ["binaries/repohub-voice"],
+    "macOS": {
+      "entitlements": "./Entitlements.plist"
+    }
+  }
+}

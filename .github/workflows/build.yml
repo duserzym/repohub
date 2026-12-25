@@ -15,9 +15,36 @@ jobs:
       - uses: actions/setup-node@v4
         with: { node-version: 22, cache: npm }
       - run: npm ci
+      - run: npm test
       - run: npm run build
       - name: Validate GraphQL queries against GitHub's schema
         run: npm i --no-save graphql@16 @octokit/graphql-schema esbuild && node scripts/validate-graphql.mjs
+
+  # The speech helper and the native shell only compile fully on macOS.
+  macos:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: swatinem/rust-cache@v2
+        with: { workspaces: "./src-tauri -> target" }
+      - run: node scripts/build-voice.mjs
+      - name: Transcribe spoken test sentences
+        run: node scripts/test-voice.mjs
+      - run: npm ci
+      - run: npx tauri build --debug --bundles app
+      - name: Check the helper and microphone permissions in the bundle
+        run: |
+          app=src-tauri/target/debug/bundle/macos/RepoHub.app
+          "$app/Contents/MacOS/repohub-voice" probe
+          plutil -extract NSMicrophoneUsageDescription raw "$app/Contents/Info.plist"
+          plutil -extract NSSpeechRecognitionUsageDescription raw "$app/Contents/Info.plist"
+          for f in "$app" "$app/Contents/MacOS/repohub-voice"; do
+            codesign -dv --entitlements - "$f" 2>&1 | tee /tmp/sig
+            grep -q com.apple.security.device.audio-input /tmp/sig
+          done
 
   desktop:
     needs: check
