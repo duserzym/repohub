@@ -92,7 +92,7 @@ masks, *_ = model.eval(img, diameter=40)
     lastRun: { status: "completed", conclusion: "success", url: "https://github.com/", createdAt: new Date(Date.now() - 5 * 3600e3).toISOString() },
     plans: {
       "zircon-image-classifier": {
-        slug: "zircon-image-classifier", sourceHash: "", model: "openai/gpt-4o", refinedAt: new Date(Date.now() - 5 * 3600e3).toISOString(),
+        slug: "zircon-image-classifier", sourceHash: "", model: "claude-sonnet-4-6", refinedAt: new Date(Date.now() - 5 * 3600e3).toISOString(),
         related: ["napari/napari", "scikit-image/scikit-image", "MouseLand/cellpose"],
         body: `## Summary
 A small Python tool that segments zircon grains in CL mosaics and labels internal textures so analysts can pick laser spots faster.
@@ -294,7 +294,7 @@ export function Ideas({ slug, repo }: { slug: string | null; repo: string | null
           </p>
           <ul className="small muted">
             <li>Runs on GitHub's servers, so your Mac can be off.</li>
-            <li>Uses GitHub Models with no setup. To use Claude, add an <code>ANTHROPIC_API_KEY</code> secret to the repo.</li>
+            <li>Plans are written by Claude. They need an Anthropic API key, billed by Anthropic, saved as the secret <code>ANTHROPIC_API_KEY</code> in the ideas repo. Ideas work without it.</li>
             <li>Everything is plain files you own: <code>ideas/*.md</code> and <code>plans/*.md</code>.</li>
           </ul>
           <button className="btn primary big" disabled={!!busy || demo} onClick={setup}>
@@ -353,6 +353,10 @@ export function Ideas({ slug, repo }: { slug: string | null; repo: string | null
 function PlannerStatus({ pad }: { pad: IdeaPad }) {
   const r = pad.lastRun;
   if (pad.plannerInstalled === false) return <span>Planner: not installed, so no plans yet</span>;
+  if (pad.plannerKey === false) {
+    const add = `${pad.url}/settings/secrets/actions/new`;
+    return <span>Planner: needs an Anthropic API key. <a href={add} title="Name the secret ANTHROPIC_API_KEY" onClick={(e) => { e.preventDefault(); void openUrl(add); }}>Add ANTHROPIC_API_KEY</a></span>;
+  }
   if (!r) return <span>Planner: runs daily (first run pending)</span>;
   const running = r.status !== "completed";
   const ok = r.conclusion === "success";
@@ -634,7 +638,7 @@ function IdeaEditor({ pad, idea, index, setPad, onError }: {
               {planFresh === false && <span className="pill overdue"><Icon name="clock" size={11} /> Idea changed. Refines at the next daily run.</span>}
               {planFresh === true && <span className="pill okp"><Icon name="check" size={11} /> Up to date</span>}
             </div>
-            <button className="btn small" onClick={doRefine} disabled={refining || pad.lastRun?.status === "queued" || pad.lastRun?.status === "in_progress"}>
+            <button className="btn small" onClick={doRefine} disabled={refining || pad.plannerInstalled === false || pad.plannerKey === false || pad.lastRun?.status === "queued" || pad.lastRun?.status === "in_progress"}>
               <Icon name="refresh" size={13} className={refining ? "spin" : ""} /> Refine now
             </button>
           </header>
@@ -660,7 +664,9 @@ function IdeaEditor({ pad, idea, index, setPad, onError }: {
             </>
           ) : (
             <Empty icon="milestone" title="No plan yet">
-              <p className="muted small">The planner runs every morning and picks up new ideas automatically. Press “Refine now” to plan this one right away (takes about a minute).</p>
+              {pad.plannerInstalled === false || pad.plannerKey === false
+                ? <p className="muted small">The planner isn't ready. The bottom of the idea list says what it needs.</p>
+                : <p className="muted small">The planner runs every morning and picks up new ideas automatically. Press “Refine now” to plan this one right away (takes about a minute).</p>}
             </Empty>
           )}
         </section>

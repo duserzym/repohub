@@ -17,7 +17,6 @@ on:
 
 permissions:
   contents: write
-  models: read # lets GITHUB_TOKEN call GitHub Models
 
 concurrency:
   group: refine-plans

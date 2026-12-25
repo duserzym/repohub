@@ -9,7 +9,7 @@ import { httpFetch } from "./platform";
 
 export const IDEAS_REPO = "repohub-ideas";
 const API = "https://api.github.com";
-const TEMPLATE_VERSION = "repohub-ideas planner v1";
+const TEMPLATE_VERSION = "repohub-ideas planner v2";
 
 export type IdeaStatus = "idea" | "planning" | "active" | "archived";
 
@@ -45,6 +45,8 @@ export interface IdeaPad {
   templateCurrent: boolean;
   /** false when the daily workflow file is missing, so plans never arrive */
   plannerInstalled?: boolean;
+  /** false when the ideas repo has no ANTHROPIC_API_KEY secret; undefined when GitHub wouldn't say */
+  plannerKey?: boolean;
 }
 
 // ---------------------------------------------------------------- helpers
@@ -166,6 +168,7 @@ export async function loadPad(token: string, login: string): Promise<IdeaPad | n
     }
   }
   const runs = await api<any>(token, `/repos/${login}/${IDEAS_REPO}/actions/workflows/refine-plans.yml/runs?per_page=1`).catch(() => null);
+  const key = await api<any>(token, `/repos/${login}/${IDEAS_REPO}/actions/secrets/ANTHROPIC_API_KEY`).catch(() => null);
   const run = runs?.status === 200 ? runs.data.workflow_runs?.[0] : null;
   return {
     repo: `${login}/${IDEAS_REPO}`,
@@ -175,6 +178,7 @@ export async function loadPad(token: string, login: string): Promise<IdeaPad | n
     plans,
     lastRun: run ? { status: run.status, conclusion: run.conclusion, url: run.html_url, createdAt: run.created_at } : null,
     plannerInstalled: !!r.workflow,
+    plannerKey: key?.status === 200 ? true : key?.status === 404 ? false : undefined,
     templateCurrent: !!r.workflow && typeof r.script?.text === "string" && r.script.text.includes(TEMPLATE_VERSION),
   };
 }

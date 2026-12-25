@@ -41,7 +41,7 @@ A lightweight, fast dashboard, with a crisp "Porcelain & Sapphire" glass theme (
   2. searches GitHub for related, ready-to-use projects
   3. writes or refines a development plan for each one (summary, goals, what to reuse, approach, milestones, first issues, risks, next step)
   
-  Plans appear next to each idea in the app, and **Refine now** runs the planner on demand. It uses GitHub Models with no setup; add an `ANTHROPIC_API_KEY` secret to the ideas repo to use Claude instead, and a `MODEL` repository variable to pick a model.
+  Plans appear next to each idea in the app, and **Refine now** runs the planner on demand. Plans are written by Claude: add an `ANTHROPIC_API_KEY` secret to the ideas repo, and optionally a `MODEL` repository variable to pick a model.
 - **Ideas linked to repositories.** The Idea Pad groups ideas under the repository they belong to.
   - An idea whose title contains a repository's name is linked automatically; looser matches are offered as one-click suggestions. You can keep, change or remove any link, and the choice is saved in the note as `repo: "owner/name"`.
   - Each repository has a page with a clickable map (ideas, README sections, folders), its rendered README, its file structure and its ideas.
