@@ -4,14 +4,17 @@ import { openUrl } from "../lib/platform";
 
 const isDark = () => document.documentElement.dataset.theme === "dark" || (document.documentElement.dataset.theme !== "light" && matchMedia("(prefers-color-scheme: dark)").matches);
 
+/** Adjusts the rendered HTML (`html`) and the mounted element (`mount`), e.g. to resolve a README's relative links. */
+export interface MarkdownExtension { html(h: string): string; mount(el: HTMLElement): void }
+
 /**
  * Rendered Markdown (GitHub-flavoured: tables, task lists, code, math, Mermaid).
  * Rendering is deferred so typing in the editor never waits on the preview.
  */
-export function Markdown({ source, onToggleTask, className = "" }: { source: string; onToggleTask?: (index: number) => void; className?: string }) {
+export function Markdown({ source, onToggleTask, className = "", extend }: { source: string; onToggleTask?: (index: number) => void; className?: string; extend?: MarkdownExtension }) {
   const deferred = useDeferredValue(source);
   const v = useSyncExternalStore(libs.subscribe, libs.version);
-  const html = useMemo(() => renderMarkdown(deferred), [deferred, v]); // eslint-disable-line react-hooks/exhaustive-deps
+  const html = useMemo(() => (extend ? extend.html(renderMarkdown(deferred)) : renderMarkdown(deferred)), [deferred, v, extend]); // eslint-disable-line react-hooks/exhaustive-deps
   const ref = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -21,8 +24,9 @@ export function Markdown({ source, onToggleTask, className = "" }: { source: str
       c.dataset.task = String(i);
       c.disabled = !onToggleTask;
     });
+    extend?.mount(el);
     if (el.querySelector(".mermaid-block")) void import("../lib/md/mermaid").then((m) => m.renderDiagrams(el, isDark()));
-  }, [html, onToggleTask]);
+  }, [html, onToggleTask, extend]);
 
   return (
     <div

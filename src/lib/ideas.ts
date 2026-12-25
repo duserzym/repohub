@@ -21,6 +21,8 @@ export interface Idea {
   status: IdeaStatus;
   created: string;
   body: string;
+  /** "owner/name", "none" (kept separate) or undefined (matched automatically, see links.ts) */
+  repo?: string;
   raw: string; // exact file text (the planner hashes this)
 }
 
@@ -41,11 +43,13 @@ export interface IdeaPad {
   plans: Record<string, Plan>;
   lastRun: { status: string; conclusion: string | null; url: string; createdAt: string } | null;
   templateCurrent: boolean;
+  /** false when the daily workflow file is missing, so plans never arrive */
+  plannerInstalled?: boolean;
 }
 
 // ---------------------------------------------------------------- helpers
 
-async function api<T>(token: string, path: string, init: RequestInit = {}): Promise<{ status: number; data: T; headers: Headers }> {
+export async function api<T>(token: string, path: string, init: RequestInit = {}): Promise<{ status: number; data: T; headers: Headers }> {
   const res = await httpFetch(`${API}${path}`, {
     ...init,
     headers: {
@@ -97,9 +101,9 @@ function parse(text: string): { meta: Record<string, string | string[]>; body: s
   return { meta, body: m[2] };
 }
 
-export function serialize(i: Pick<Idea, "title" | "tags" | "status" | "created" | "body">) {
+export function serialize(i: Pick<Idea, "title" | "tags" | "status" | "created" | "body" | "repo">) {
   const y = (v: string | string[]) => (Array.isArray(v) ? `[${v.map((x) => JSON.stringify(x)).join(", ")}]` : JSON.stringify(v));
-  return `---\ntitle: ${y(i.title)}\ntags: ${y(i.tags)}\nstatus: ${y(i.status)}\ncreated: ${y(i.created)}\n---\n\n${i.body.trim()}\n`;
+  return `---\ntitle: ${y(i.title)}\ntags: ${y(i.tags)}\nstatus: ${y(i.status)}\ncreated: ${y(i.created)}${i.repo ? `\nrepo: ${y(i.repo)}` : ""}\n---\n\n${i.body.trim()}\n`;
 }
 
 function toIdea(slug: string, sha: string, raw: string): Idea {
@@ -113,6 +117,7 @@ function toIdea(slug: string, sha: string, raw: string): Idea {
     tags: Array.isArray(meta.tags) ? meta.tags : meta.tags ? [String(meta.tags)] : [],
     status: (["idea", "planning", "active", "archived"] as const).includes(s) ? s : "idea",
     created: String(meta.created ?? ""),
+    repo: meta.repo ? String(meta.repo) : undefined,
     body: body.replace(/^\n+/, ""),
   };
 }
@@ -138,6 +143,7 @@ query Pad($owner: String!, $name: String!) {
     ideas: object(expression: "HEAD:ideas") { ... on Tree { entries { name oid object { ... on Blob { text } } } } }
     plans: object(expression: "HEAD:plans") { ... on Tree { entries { name object { ... on Blob { text } } } } }
     script: object(expression: "HEAD:scripts/refine.mjs") { ... on Blob { text } }
+    workflow: object(expression: "HEAD:.github/workflows/refine-plans.yml") { id }
   }
 }`;
 
@@ -168,13 +174,14 @@ export async function loadPad(token: string, login: string): Promise<IdeaPad | n
     ideas: ideas.sort((a, b) => (b.created || "").localeCompare(a.created || "")),
     plans,
     lastRun: run ? { status: run.status, conclusion: run.conclusion, url: run.html_url, createdAt: run.created_at } : null,
-    templateCurrent: typeof r.script?.text === "string" && r.script.text.includes(TEMPLATE_VERSION),
+    plannerInstalled: !!r.workflow,
+    templateCurrent: !!r.workflow && typeof r.script?.text === "string" && r.script.text.includes(TEMPLATE_VERSION),
   };
 }
 
 // ---------------------------------------------------------------- writing
 
-async function putFile(token: string, repo: string, path: string, content: string, message: string, sha?: string | null) {
+export async function putFile(token: string, repo: string, path: string, content: string, message: string, sha?: string | null) {
   const res = await api<any>(token, `/repos/${repo}/contents/${path}`, {
     method: "PUT",
     body: JSON.stringify({ message, content: b64(content), ...(sha ? { sha } : {}) }),

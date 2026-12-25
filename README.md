@@ -42,6 +42,10 @@ A lightweight, fast dashboard, with a crisp "Porcelain & Sapphire" glass theme (
   3. writes or refines a development plan for each one (summary, goals, what to reuse, approach, milestones, first issues, risks, next step)
   
   Plans appear next to each idea in the app, and **Refine now** runs the planner on demand. It uses GitHub Models with no setup; add an `ANTHROPIC_API_KEY` secret to the ideas repo to use Claude instead, and a `MODEL` repository variable to pick a model.
+- **Ideas linked to repositories.** The Idea Pad groups ideas under the repository they belong to.
+  - An idea whose title contains a repository's name is linked automatically; looser matches are offered as one-click suggestions. You can keep, change or remove any link, and the choice is saved in the note as `repo: "owner/name"`.
+  - Each repository has a page with a clickable map (ideas, README sections, folders), its rendered README, its file structure and its ideas.
+  - **Create repository** turns an idea into a new GitHub repository (private unless you say otherwise) with a README made from the note and its plan, which you can edit first.
 - **Teams (groundwork).** Local teams with member roles and category scopes, plus a read-only view of your GitHub organizations and their teams. See the [roadmap](#roadmap).
 - **Demo mode** lets you explore the UI without signing in (`?demo` in the browser, or "Explore with demo data").
 
@@ -108,6 +112,8 @@ src/                    React UI (Vite, TypeScript, no UI framework)
   lib/github.ts         GraphQL + REST client, all queries in one place
   lib/queries.ts        TanStack Query hooks (polling, caching, tray sync)
   lib/summary.ts        stats, "needs attention", menu-bar title
+  lib/links.ts          matching ideas to repositories
+  lib/project.ts        repository pages, README links/images, idea → new repository
   lib/categories.ts     default categories + keyword auto-classification
   lib/icons.ts          repo icon discovery and caching
   lib/state.tsx         settings, categories, assignments, tracked repos, teams

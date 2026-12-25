@@ -115,6 +115,7 @@ export function RepoDetail({ nameWithOwner, tab }: { nameWithOwner: string; tab:
             {counts[t.id] != null && <span className="count">{num(counts[t.id]!)}</span>}
           </a>
         ))}
+        <a href={href.project(nameWithOwner)} title="README, structure and ideas, in the Idea Pad"><Icon name="bulb" size={14} /> README & ideas</a>
       </nav>
 
       {error && <p className="error">{(error as Error).message}</p>}

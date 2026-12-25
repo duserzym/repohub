@@ -60,7 +60,7 @@ function Shell() {
           {route.view === "teams" && <Teams />}
           {route.view === "ideas" && (
             <Suspense fallback={<div className="center-fill"><Spinner /></div>}>
-              <Ideas slug={route.slug} />
+              <Ideas slug={route.slug} repo={route.repo} />
             </Suspense>
           )}
           {route.view === "settings" && <Settings />}
