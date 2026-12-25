@@ -89,6 +89,16 @@ export interface Settings {
   sort: "pushed" | "name" | "progress" | "issues" | "stars";
   autoUpdate: boolean;
   updateChannel: "stable" | "beta";
+  /** Dictation language, "" = the system's. */
+  voiceLocale: string;
+  /** "auto" = the most accurate model, "dictation" = the one that follows the word list. */
+  voiceEngine: "auto" | "dictation";
+  /** Names and terms dictation should know, besides those in the notes. */
+  voiceWords: string[];
+  /** What happens to dictated text: tidy it at once, also structure it with the model, or nothing. */
+  afterVoice: "tidy" | "structure" | "raw";
+  formatEngine: "auto" | "claude" | "apple" | "rules";
+  claudeModel: string;
 }
 
 export interface Viewer {

@@ -42,6 +42,9 @@ A lightweight, fast dashboard, with a crisp "Porcelain & Sapphire" glass theme (
   3. writes or refines a development plan for each one (summary, goals, what to reuse, approach, milestones, first issues, risks, next step)
   
   Plans appear next to each idea in the app, and **Refine now** runs the planner on demand. It uses GitHub Models with no setup; add an `ANTHROPIC_API_KEY` secret to the ideas repo to use Claude instead, and a `MODEL` repository variable to pick a model.
+- **Dictation.** Click the microphone in "New idea" to speak an idea and get a titled note, or press `⌘⇧D` in a note to dictate at the cursor. On the Mac, speech is recognized on the device by Apple's models, so there is nothing to install and audio is never uploaded. It learns names and terms from your ideas, and you can add more in Settings. Fillers are removed and the text arrives as Markdown. Say "new section", "new paragraph", "bullet point" or "next task" to structure as you go. Needs macOS 13 or later (macOS 26 for Apple's newest model).
+- **One-click formatting.** **Format** (`⌘⇧F`) restructures a rough note with headings, lists and to-dos, and adds a separate "Suggestions" section with questions, approaches and next steps. It uses Claude if you add your API key in Settings, else Apple's on-device model (Apple Intelligence), else built-in rules (structure only). Undo is one click, and RepoHub warns you if a number from your note went missing.
+- **Markdown shortcuts.** `⌘1` to `⌘6` for titles and sections, `⌘0` for plain text, plus bold, lists, checkboxes, moving lines and more. The keyboard button in the toolbar lists them all.
 - **Teams (groundwork).** Local teams with member roles and category scopes, plus a read-only view of your GitHub organizations and their teams. See the [roadmap](#roadmap).
 - **Demo mode** lets you explore the UI without signing in (`?demo` in the browser, or "Explore with demo data").
 
@@ -111,6 +114,9 @@ src/                    React UI (Vite, TypeScript, no UI framework)
   lib/categories.ts     default categories + keyword auto-classification
   lib/icons.ts          repo icon discovery and caching
   lib/state.tsx         settings, categories, assignments, tracked repos, teams
+  lib/voice.ts          dictation session (native helper, or Web Speech in a browser)
+  lib/md/tidy.ts        dictated text → Markdown, by rules
+  lib/compose.ts        "Format": Claude, Apple's on-device model, or rules
   lib/updater.ts        update scheduler + inline update state
   lib/themes.ts         the 10 color themes and how their tokens are derived
   components/charts.tsx SVG charts (stacked columns, heatmap, bars, donut, timeline, status meter)
@@ -118,6 +124,8 @@ src/                    React UI (Vite, TypeScript, no UI framework)
 src-tauri/
   src/lib.rs            keychain commands, tray summary state, window behavior
   src/tray.rs           menu-bar / tray item, menu and popover window
+  src/voice.rs          runs the speech helper and passes its output to the UI
+  voice/                the speech helper (Swift, macOS), built by scripts/build-voice.mjs
   src/updater.rs        background update check / download / install + relaunch
 scripts/validate-graphql.mjs   checks every query against GitHub's public schema
 ```

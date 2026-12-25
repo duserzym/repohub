@@ -612,7 +612,7 @@ button.stat { font: inherit; color: inherit; text-align: left; width: 100%; disp
 .idea-list.dropping { outline: 2px dashed var(--accent); outline-offset: -6px; }
 
 .md-toolbar { display: inline-flex; align-items: center; gap: 2px; border: 1px solid var(--line-2); border-radius: 8px; padding: 2px; background: var(--glass-strong); }
-.md-toolbar > button, .md-insert > button { all: unset; display: inline-flex; align-items: center; gap: 4px; height: 24px; min-width: 24px; padding: 0 6px; justify-content: center; border-radius: 6px; cursor: pointer; font-size: 12.5px; color: var(--fg-2); }
+.md-toolbar > button, .md-insert > button { all: unset; display: inline-flex; align-items: center; gap: 4px; height: 24px; min-width: 18px; padding: 0 5px; justify-content: center; border-radius: 6px; cursor: pointer; font-size: 12.5px; color: var(--fg-2); }
 .md-toolbar > button:hover, .md-insert > button:hover { background: var(--bg-2); color: var(--fg); }
 .md-toolbar code { font-size: 11px; background: none; }
 .md-toolbar-sep { width: 1px; height: 16px; background: var(--line-2); margin: 0 3px; }
@@ -620,6 +620,33 @@ button.stat { font: inherit; color: inherit; text-align: left; width: 100%; disp
 .md-menu { position: absolute; top: 28px; left: 0; z-index: 20; display: flex; flex-direction: column; min-width: 190px; padding: 4px; border-radius: 10px; background: var(--card); border: 1px solid var(--line-2); box-shadow: var(--shadow); }
 .md-menu button { all: unset; padding: 6px 10px; border-radius: 6px; font-size: 13px; cursor: pointer; }
 .md-menu button:hover { background: var(--bg-2); }
+.md-menu button { display: flex; align-items: center; justify-content: space-between; gap: 18px; white-space: nowrap; }
+.md-menu kbd { font: 11.5px var(--font); color: var(--muted); white-space: nowrap; }
+.md-keys { display: block; columns: 2; column-gap: 26px; width: 470px; max-width: calc(100vw - 40px); max-height: 70vh; overflow: auto; padding: 14px 16px; left: auto; right: 0; }
+.md-keys section { break-inside: avoid; margin-bottom: 12px; }
+.md-keys h4 { margin: 0 0 4px; font-size: 12px; color: var(--muted); font-weight: 600; }
+.md-keys div { display: flex; justify-content: space-between; gap: 12px; padding: 2px 0; font-size: 12.5px; }
+
+/* dictation + formatting */
+.md-menu { background: linear-gradient(var(--card), var(--card)), var(--bg); }
+.idea-tabs { gap: 7px; }
+.split-btn { display: inline-flex; position: relative; }
+.split-btn > .btn:first-child { border-radius: 8px 0 0 8px; }
+.split-btn > .btn:nth-child(2) { border-radius: 0 8px 8px 0; margin-left: -1px; }
+.split-btn .caret { padding: 0 6px; }
+.split-btn .caret svg { transform: rotate(90deg); }
+.mic.on { color: var(--bad); border-color: var(--bad); }
+.voice-bar { display: flex; align-items: center; gap: 10px; padding: 8px 12px; border: 1px solid var(--line-2); border-radius: 10px; background: var(--glass-strong); font-size: 13.5px; }
+.voice-bar ~ .idea-panes { height: calc(100vh - 293px); }
+.voice-bar.failed > svg { color: var(--bad); flex: none; }
+.voice-text { flex: 1; margin: 0; max-height: 6.2em; overflow-y: auto; line-height: 1.5; min-width: 0; overflow-wrap: anywhere; }
+.voice-dot { flex: none; width: 12px; height: 12px; border-radius: 50%; background: var(--bad); transition: transform 0.09s linear; }
+.capture { flex-wrap: wrap; }
+.capture .icon-btn { margin: -6px -5px -6px 0; }
+.capture-voice { flex-basis: 100%; color: var(--fg); }
+.capture-voice .voice-bar { border: 0; padding: 6px 0 0; background: none; flex-wrap: wrap; font-size: 13px; }
+.capture-voice .voice-text { flex-basis: calc(100% - 30px); max-height: 12em; }
+@media (prefers-reduced-motion: reduce) { .voice-dot { transition: none; } }
 
 /* rendered Markdown (notes + plans) */
 .markdown > :first-child { margin-top: 0; }

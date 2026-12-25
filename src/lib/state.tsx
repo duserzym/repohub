@@ -18,6 +18,12 @@ export const DEFAULT_SETTINGS: Settings = {
   sort: "pushed",
   autoUpdate: true,
   updateChannel: "stable",
+  voiceLocale: "",
+  voiceEngine: "auto",
+  voiceWords: [],
+  afterVoice: "tidy",
+  formatEngine: "auto",
+  claudeModel: "claude-opus-5-6",
 };
 
 interface Persisted {

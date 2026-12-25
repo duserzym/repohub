@@ -3,7 +3,10 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Empty, Spinner } from "../components/bits";
 import { Icon } from "../components/Icon";
 import { Markdown } from "../components/Markdown";
-import { MdEditor, MdToolbar, type MdEditorHandle } from "../components/MdEditor";
+import { keyLabel, MdEditor, MdToolbar, type MdEditorHandle } from "../components/MdEditor";
+import { CaptureVoice, MicButton, useDictation, useVocabulary, VoiceBar } from "../components/Voice";
+import { ENGINE_LABEL, formatNote, type FormatMode, type Formatted } from "../lib/compose";
+import { tidySpeech } from "../lib/md/tidy";
 import { stats, stripFrontMatter, toggleTask } from "../lib/md/render";
 import { kvGet, kvSet } from "../lib/storage";
 import { ago } from "../lib/format";
@@ -163,6 +166,8 @@ function usePad() {
 
 /** Slug of a just-created idea whose editor should take focus when it mounts. */
 let focusNext: string | null = null;
+/** That idea was spoken, and the user wants spoken ideas structured right away. */
+let formatNext = false;
 
 /** Turns a dropped/imported .md file into an idea (title from front matter, first heading or file name). */
 function fromMarkdownFile(name: string, text: string): { title: string; body: string; tags: string[] } {
@@ -178,8 +183,11 @@ function fromMarkdownFile(name: string, text: string): { title: string; body: st
 
 // ------------------------------------------------------------------ view
 
+/** Where dictation learns names and terms from. */
+const vocabTexts = (pad: IdeaPad) => pad.ideas.map((i) => `${i.tags.join(", ")}\n${i.title}\n${i.body}`);
+
 export function Ideas({ slug }: { slug: string | null }) {
-  const { token, demo } = useApp();
+  const { token, demo, settings } = useApp();
   const login = useRepos().data?.viewer?.login;
   const qc = useQueryClient();
   const { data: pad, isLoading, error, refetch } = usePad();
@@ -293,6 +301,7 @@ export function Ideas({ slug }: { slug: string | null }) {
         <form className="capture" onSubmit={(e) => { e.preventDefault(); void create(capture); }}>
           <Icon name="bulb" size={16} />
           <input ref={captureRef} value={capture} onChange={(e) => setCapture(e.target.value)} placeholder="New idea… (⌘N, Enter)" aria-label="New idea title" />
+          <CaptureVoice texts={vocabTexts(pad)} onIdea={(title, body) => { formatNext = settings.afterVoice === "structure"; void create(title, body); }} />
         </form>
         <div className="search-box small-box">
           <Icon name="search" size={13} />
@@ -379,7 +388,7 @@ function clearDraft(repo: string, slug: string) {
 function IdeaEditor({ pad, idea, setPad, onError }: {
   pad: IdeaPad; idea: Idea; setPad: (fn: (p: IdeaPad) => IdeaPad) => void; onError: (m: string | null) => void;
 }) {
-  const { token, demo, tracked, update } = useApp();
+  const { token, demo, tracked, update, settings } = useApp();
   const [draft, setDraft] = useState<Idea>(() => {
     const local = readDraft(pad.repo, idea.slug);
     return local && (local.body !== idea.body || local.title !== idea.title || local.status !== idea.status || local.tags.join() !== idea.tags.join())
@@ -408,6 +417,61 @@ function IdeaEditor({ pad, idea, setPad, onError }: {
   const latest = useRef(draft);
   latest.current = draft;
   const plan = pad.plans[idea.slug];
+
+  // ---- dictation: goes in at the caret, tidied, as one undoable step
+  const vocab = useVocabulary(useMemo(() => vocabTexts(pad), [pad.ideas])); // eslint-disable-line react-hooks/exhaustive-deps
+  const mounted = useRef(true);
+  const dictation = useDictation(vocab, (raw) => {
+    const text = settings.afterVoice === "raw" ? raw : tidySpeech(raw);
+    if (!text) return;
+    if (mounted.current && editor.current) editor.current.dictate(text);
+    else {
+      // The editor is closed (rendered view, or another idea was opened): add it at the end.
+      const n = { ...latest.current, body: [latest.current.body.trimEnd(), text].filter(Boolean).join("\n\n") };
+      latest.current = n;
+      writeDraft(pad.repo, n);
+      if (!mounted.current) return void flush();
+      edit({ body: n.body });
+    }
+    if (mounted.current && settings.afterVoice === "structure") setTimeout(() => void format("structure"), 50);
+  });
+  useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
+  const dictate = () => {
+    if (!dictation.active && formatting) return;
+    if (!dictation.active && !editing) setEditing(true);
+    dictation.toggle();
+  };
+
+  // ---- formatting with a model (or rules), always undoable
+  const [formatting, setFormatting] = useState<AbortController | null>(null);
+  const [formatted, setFormatted] = useState<{ before: string; mode: FormatMode; result: Formatted } | null>(null);
+  const [formatErr, setFormatErr] = useState<string | null>(null);
+  const [formatMenu, setFormatMenu] = useState(false);
+  const setBody = (body: string) => (editor.current ? editor.current.setAll(body) : edit({ body }));
+  async function format(mode: FormatMode) {
+    setFormatMenu(false);
+    if (formatting || dictation.active) return;
+    const { title, tags, body } = latest.current;
+    const ctl = new AbortController();
+    setFormatting(ctl);
+    setFormatted(null);
+    setFormatErr(null);
+    try {
+      const result = await formatNote({ title, tags, body }, mode, settings, vocab, ctl.signal);
+      if (ctl.signal.aborted) return;
+      if (latest.current.body !== body) throw new Error("The note changed while it was being formatted, so nothing was replaced. Try again.");
+      if (result.body !== body) setBody(result.body);
+      setFormatted({ before: body, mode, result });
+    } catch (e) {
+      if (!ctl.signal.aborted) setFormatErr((e as Error).message);
+    } finally {
+      setFormatting(null);
+    }
+  }
+  const formattingRef = useRef(formatting);
+  formattingRef.current = formatting;
+  useEffect(() => () => formattingRef.current?.abort(), []);
+  const canFormat = !!(draft.body.trim() || draft.title.trim()) && !dictation.active;
 
   // Autosave 1.2 s after typing stops; retries on its own when offline.
   const schedule = (ms = 1200) => {
@@ -449,7 +513,9 @@ function IdeaEditor({ pad, idea, setPad, onError }: {
     if (draft !== idea) schedule(300); // a restored local draft: sync it
     if (focusNext === idea.slug) {
       focusNext = null;
-      setTimeout(() => editor.current?.focus(), 30);
+      setTimeout(() => editor.current?.focusAt(latest.current.body.length), 30);
+      if (formatNext) setTimeout(() => void format("structure"), 60);
+      formatNext = false;
     }
     const onHide = () => { if (timer.current) void flush(); };
     window.addEventListener("pagehide", onHide);
@@ -461,6 +527,24 @@ function IdeaEditor({ pad, idea, setPad, onError }: {
     };
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // ⌘⇧D dictates, ⌘⇧F formats, from anywhere in the idea.
+  const keys = useRef({ dictate, format });
+  keys.current = { dictate, format };
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (!(e.metaKey || e.ctrlKey) || !e.shiftKey || e.altKey) return;
+      const k = e.key.toLowerCase();
+      if (k !== "d" && k !== "f") return;
+      e.preventDefault();
+      if (e.repeat) return;
+      setTab("note");
+      if (k === "d") keys.current.dictate();
+      else void keys.current.format("fill");
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+
   // ⌘/ or ⌘E-outside-the-editor toggles Read ⇄ Edit; Esc in the editor goes back to Read.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -468,20 +552,20 @@ function IdeaEditor({ pad, idea, setPad, onError }: {
       if ((e.metaKey || e.ctrlKey) && e.key === "/") {
         e.preventDefault();
         setEditing((v) => !v);
-      } else if (e.key === "Escape" && inEditor && draft.body.trim()) {
+      } else if (e.key === "Escape" && inEditor && draft.body.trim() && !dictation.active) {
         setEditing(false);
       }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [draft.body]);
+  }, [draft.body, dictation.active]);
 
   // Entering Edit from a double-click puts the caret at the text that was clicked.
   useEffect(() => {
     if (!editing) return;
     const want = caretFor.current;
     caretFor.current = null;
-    setTimeout(() => editor.current?.focusAt(want ? latest.current.body.indexOf(want) : -1), 20);
+    setTimeout(() => editor.current?.focusAt(want ? latest.current.body.indexOf(want) : latest.current.body.length), 20);
   }, [editing]);
 
   useEffect(() => {
@@ -552,10 +636,28 @@ function IdeaEditor({ pad, idea, setPad, onError }: {
           {tab === "note" && (
             <>
               {editing && <MdToolbar editor={editor} />}
+              <MicButton d={{ ...dictation, toggle: dictate }} />
+              <div className="split-btn">
+                <button className="btn small" disabled={!canFormat || !!formatting} onClick={() => void format("fill")} title={`Structure the note and suggest what's missing (${keyLabel("⌘⇧F")})`}>
+                  {formatting ? <><Spinner /> Formatting…</> : <><Icon name="sparkle" size={13} /> Format</>}
+                </button>
+                {formatting ? (
+                  <button className="btn small" onClick={() => { formatting.abort(); setFormatting(null); }}>Cancel</button>
+                ) : (
+                  <button className="btn small caret" disabled={!canFormat} aria-label="Format options" aria-expanded={formatMenu} onClick={() => setFormatMenu((v) => !v)}><Icon name="chevron" size={11} /></button>
+                )}
+                {formatMenu && (
+                  <div className="md-menu" onMouseLeave={() => setFormatMenu(false)}>
+                    <button type="button" onClick={() => void format("fill")}><span>Structure and suggest ideas</span><kbd>{keyLabel("⌘⇧F")}</kbd></button>
+                    <button type="button" onClick={() => void format("structure")}><span>Structure only</span></button>
+                    <button type="button" onClick={() => navigate("#/settings")}><span>Voice and formatting settings</span></button>
+                  </div>
+                )}
+              </div>
               <span className="grow" />
               {editing && (
-                <button className={`btn small ghost${layout === "split" ? " on" : ""}`} onClick={() => setLayout(layout === "split" ? "write" : "split")} title="Show the rendered note next to the source">
-                  <Icon name="eye" size={13} /> {layout === "split" ? "Hide preview" : "Side-by-side"}
+                <button className={`btn small ghost${layout === "split" ? " on" : ""}`} onClick={() => setLayout(layout === "split" ? "write" : "split")} aria-pressed={layout === "split"} aria-label="Side-by-side preview" title={layout === "split" ? "Hide the preview" : "Show the rendered note next to the source"}>
+                  <Icon name="eye" size={14} />
                 </button>
               )}
               <button className={`btn small${editing ? " primary" : ""}`} onClick={() => setEditing((v) => !v)} title="⌘/ · Esc returns to the rendered note">
@@ -568,15 +670,35 @@ function IdeaEditor({ pad, idea, setPad, onError }: {
 
       {tab === "note" ? (
         <>
+          <VoiceBar d={dictation} />
+          {formatErr && (
+            <div className="voice-bar failed" role="alert">
+              <Icon name="alert" size={14} /><span className="grow">{formatErr}</span>
+              <button className="icon-btn" onClick={() => setFormatErr(null)} aria-label="Dismiss"><Icon name="x" size={13} /></button>
+            </div>
+          )}
+          {formatted && draft.body === formatted.result.body && (
+            <div className="voice-bar" role="status">
+              <Icon name={formatted.result.warning ? "alert" : "check"} size={14} />
+              <span className="grow">
+                {formatted.before === formatted.result.body ? "Already tidy: nothing to change." : `Formatted with ${ENGINE_LABEL[formatted.result.engine]}.`}
+                {formatted.result.warning && <> <strong>{formatted.result.warning}</strong></>}
+                {formatted.mode === "fill" && formatted.result.engine === "rules" && <> Suggestions need Apple Intelligence or a Claude API key. <a href="#/settings">Set up</a></>}
+              </span>
+              {formatted.before !== formatted.result.body && <button className="btn small" onClick={() => { setBody(formatted.before); setFormatted(null); }}>Undo</button>}
+              <button className="icon-btn" onClick={() => setFormatted(null)} aria-label="Dismiss"><Icon name="x" size={13} /></button>
+            </div>
+          )}
           <div className={`idea-panes mode-${mode}`}>
             {mode !== "preview" && (
               <MdEditor
                 ref={editor}
                 value={draft.body}
+                readOnly={!!formatting}
                 onChange={(body) => edit({ body })}
                 onSave={() => void flush()}
                 onScrollRatio={mode === "split" ? syncScroll : undefined}
-                placeholder={"Jot it down — Markdown works.\n\n## Problem\nWhat's annoying or missing?\n\n## Idea\nWhat would the tool do?\n\n## Structure\nInsert → Project structure for a file tree.\n\n- [ ] first step"}
+                placeholder={"Jot it down or dictate it. Markdown works.\n\n## Problem\nWhat's annoying or missing?\n\n## Idea\nWhat would the tool do?\n\n## Structure\nInsert → Project structure for a file tree.\n\n- [ ] first step"}
               />
             )}
             {mode !== "write" && (
