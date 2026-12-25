@@ -4,6 +4,7 @@
 //! * secure token storage in the OS keychain (`secret_*` commands)
 //! * the menu-bar / system-tray item with live stats (`update_tray`)
 //! * a small popover window anchored to the tray icon (desktop only)
+//! * dictation and on-device formatting for the Idea Pad (`voice_*` commands)
 
 use serde::{Deserialize, Serialize};
 use std::sync::Mutex;
@@ -13,6 +14,7 @@ use tauri::{Emitter, Manager, State};
 mod tray;
 #[cfg(desktop)]
 mod updater;
+mod voice;
 #[cfg(desktop)]
 mod watchdog;
 
@@ -152,6 +154,7 @@ pub fn run() {
         .plugin(tauri_plugin_store::Builder::new().build())
         .plugin(tauri_plugin_opener::init())
         .manage(AppState::default())
+        .manage(voice::VoiceState::default())
         .invoke_handler(tauri::generate_handler![
             secret_get,
             secret_set,
@@ -163,7 +166,11 @@ pub fn run() {
             updater::update_check,
             updater::update_download,
             updater::update_install,
-            updater::update_status
+            updater::update_status,
+            voice::voice_probe,
+            voice::voice_start,
+            voice::voice_end,
+            voice::voice_compose
         ])
         .setup(|app| {
             #[cfg(desktop)]

@@ -4,7 +4,7 @@
 // "none" (kept separate on purpose) or missing. When it is missing, the link is
 // worked out from the text: a near-certain match links on its own, weaker ones
 // are offered as suggestions. Pure functions, no imports, tested in
-// scripts/links.test.mjs.
+// test/links.test.ts.
 
 export const NO_REPO = "none";
 

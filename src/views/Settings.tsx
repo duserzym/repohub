@@ -4,7 +4,9 @@ import { Icon } from "../components/Icon";
 import { ModeSwitch, ThemeGrid } from "../components/ThemePicker";
 import { clearIconMemory } from "../lib/icons";
 import { checkForUpdates, downloadUpdate, installUpdate, updatesSupported, useUpdateStatus } from "../lib/updater";
-import { isTauri } from "../lib/platform";
+import { CLAUDE_KEY, CLAUDE_MODELS, voiceProbe } from "../lib/compose";
+import { isTauri, openUrl } from "../lib/platform";
+import { deleteSecret, getSecret, setSecret } from "../lib/storage";
 import { clearCrashes, crashText, readCrashes } from "../lib/crash";
 import { clearRepoCache, useRepos } from "../lib/queries";
 import { DEFAULT_SETTINGS, useApp } from "../lib/state";
@@ -91,6 +93,8 @@ export function Settings() {
         {!isTauri && <p className="small muted">The tray item appears when running the desktop app.</p>}
       </section>
 
+      <VoiceSection settings={settings} set={set} />
+
       <UpdatesSection settings={settings} set={set} />
 
       <section className="card panel form">
@@ -136,6 +140,98 @@ function Diagnostics() {
         <button className="btn small" onClick={() => void navigator.clipboard?.writeText(crashes.map(crashText).join("\n\n"))}>Copy error details</button>
         <button className="btn ghost small" onClick={() => { clearCrashes(); setCrashes([]); }}>Clear</button>
       </div>
+    </section>
+  );
+}
+
+const LOCALES = ["en-US", "en-GB", "en-AU", "en-CA", "en-IN", "zh-CN", "zh-TW", "yue-CN", "ja-JP", "ko-KR", "es-ES", "es-MX", "fr-FR", "de-DE", "it-IT", "pt-BR"];
+
+function VoiceSection({ settings, set }: { settings: S; set(p: Partial<S>): void }) {
+  const [words, setWords] = useState(settings.voiceWords.join(", "));
+  const [hasKey, setHasKey] = useState(false);
+  const [key, setKey] = useState("");
+  const [keyErr, setKeyErr] = useState<string | null>(null);
+  const [apple, setApple] = useState<string | null>(null);
+  useEffect(() => {
+    void getSecret(CLAUDE_KEY).then((k) => setHasKey(!!k));
+    void voiceProbe().then((p) => setApple(p ? p.model : "It only runs in the Mac app."));
+  }, []);
+  async function saveKey(v: string | null) {
+    setKeyErr(null);
+    try {
+      if (v) await setSecret(CLAUDE_KEY, v);
+      else await deleteSecret(CLAUDE_KEY);
+      setHasKey(!!v);
+      setKey("");
+    } catch (e) {
+      setKeyErr(`The key couldn't be saved: ${String(e)}`);
+    }
+  }
+  const f = settings.formatEngine;
+  const now = f !== "rules" && f !== "apple" && hasKey ? "Claude" : f !== "rules" && f !== "claude" && apple === "" ? "Apple's on-device model" : "built-in rules (structure only, no suggestions)";
+  const name = new Intl.DisplayNames(undefined, { type: "language" });
+  return (
+    <section className="card panel form">
+      <h3>Voice and formatting</h3>
+      <p className="small muted">{isTauri ? "Dictate ideas in the Idea Pad. Speech is turned into text on this Mac and never uploaded." : "In a browser, dictation uses the browser's own speech service, which may be online."}</p>
+      <label className="field row between">
+        <span>Dictation language</span>
+        <select className="input" value={settings.voiceLocale} onChange={(e) => set({ voiceLocale: e.target.value })}>
+          <option value="">Same as this Mac</option>
+          {LOCALES.map((l) => <option key={l} value={l}>{name.of(l)}</option>)}
+        </select>
+      </label>
+      <label className="field row between">
+        <span>Speech model</span>
+        <select className="input" value={settings.voiceEngine} onChange={(e) => set({ voiceEngine: e.target.value as S["voiceEngine"] })}>
+          <option value="auto">Apple's newest model</option>
+          <option value="dictation">Guided by my words</option>
+        </select>
+      </label>
+      <label className="field">
+        <span>Names and terms to recognize, comma separated</span>
+        <input className="input" value={words} onChange={(e) => setWords(e.target.value)} onBlur={() => set({ voiceWords: words.split(",").map((w) => w.trim()).filter(Boolean) })} placeholder="plagioclase, Mount Rainier, XRD" />
+        <span className="small muted">Terms already in your ideas are picked up by themselves.</span>
+      </label>
+      <label className="field row between">
+        <span>After dictating</span>
+        <select className="input" value={settings.afterVoice} onChange={(e) => set({ afterVoice: e.target.value as S["afterVoice"] })}>
+          <option value="tidy">Format as Markdown</option>
+          <option value="structure">Format, then restructure the note</option>
+          <option value="raw">Keep my exact words</option>
+        </select>
+      </label>
+      <label className="field row between">
+        <span>Format button uses</span>
+        <select className="input" value={f} onChange={(e) => set({ formatEngine: e.target.value as S["formatEngine"] })}>
+          <option value="auto">Best available</option>
+          <option value="claude">Claude</option>
+          <option value="apple">Apple's on-device model</option>
+          <option value="rules">Built-in rules only</option>
+        </select>
+      </label>
+      <p className="small muted">
+        Now: {now}.{apple ? ` Apple's model: ${apple}` : ""}
+        {now === "Claude" && " Pressing Format sends that note's title, tags, text and known terms to Anthropic."}
+      </p>
+      <form className="field" onSubmit={(e) => { e.preventDefault(); if (key.trim()) void saveKey(key.trim()); }}>
+        <span>Claude API key (optional, from <a href="https://platform.claude.com/settings/keys" onClick={(e) => { e.preventDefault(); void openUrl("https://platform.claude.com/settings/keys"); }}>platform.claude.com</a>, billed to your account)</span>
+        {hasKey ? (
+          <div className="row gap wrap">
+            <span className="small">Saved in your keychain.</span>
+            <select className="input" value={settings.claudeModel} onChange={(e) => set({ claudeModel: e.target.value })} aria-label="Claude model">
+              {CLAUDE_MODELS.map((m) => <option key={m.id} value={m.id}>{m.label}</option>)}
+            </select>
+            <button type="button" className="btn small" onClick={() => void saveKey(null)}>Remove key</button>
+          </div>
+        ) : (
+          <div className="row gap">
+            <input className="input grow" type="password" autoComplete="off" value={key} onChange={(e) => setKey(e.target.value)} placeholder="sk-ant-…" aria-label="Claude API key" />
+            <button className="btn" disabled={!key.trim()}>Save</button>
+          </div>
+        )}
+        {keyErr && <span className="small bad-c">{keyErr}</span>}
+      </form>
     </section>
   );
 }
