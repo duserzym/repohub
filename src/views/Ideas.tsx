@@ -1,4 +1,3 @@
-import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Empty, Spinner } from "../components/bits";
 import { Icon } from "../components/Icon";
@@ -8,20 +7,19 @@ import { CaptureVoice, MicButton, useDictation, useVocabulary, VoiceBar } from "
 import { ENGINE_LABEL, formatNote, type FormatMode, type Formatted } from "../lib/compose";
 import { tidySpeech } from "../lib/md/tidy";
 import { stats, stripFrontMatter, toggleTask } from "../lib/md/render";
-import { kvGet, kvSet } from "../lib/storage";
 import { ago } from "../lib/format";
 import {
-  deleteIdea, IDEAS_REPO, loadPad, refineNow, saveIdea, serialize, setupPad, sha256, slugify,
+  deleteIdea, IDEAS_REPO, refineNow, saveIdea, serialize, setupPad, sha256,
   type Idea, type IdeaPad, type IdeaStatus,
 } from "../lib/ideas";
 import { openUrl } from "../lib/platform";
 import { useRepos } from "../lib/queries";
 import { navigate } from "../lib/router";
 import { useApp } from "../lib/state";
-import { buildIndex, linkAll, linkFor, type Index } from "../lib/links";
+import { buildIndex, linkFor, type Index } from "../lib/links";
+import { clearDraft, justCreated, readDraft, useIdeaEdits, useIdeaLinks, usePad, writeDraft } from "../lib/pad";
 import { IdeaList } from "../components/IdeaList";
 import { RepoLink } from "../components/RepoLink";
-import { ProjectPage } from "./Project";
 
 const STATUSES: { id: IdeaStatus; label: string }[] = [
   { id: "idea", label: "Idea" },
@@ -31,149 +29,6 @@ const STATUSES: { id: IdeaStatus; label: string }[] = [
 ];
 
 // ------------------------------------------------------------------ data
-
-function demoPad(): IdeaPad {
-  const mk = (slug: string, title: string, tags: string[], status: IdeaStatus, body: string, days: number, repo?: string): Idea => {
-    const i = { slug, sha: "demo", title, tags, status, created: new Date(Date.now() - days * 864e5).toISOString(), body, repo, raw: "" };
-    return { ...i, raw: serialize(i) };
-  };
-  const ideas = [
-    mk("zircon-image-classifier", "Zircon CL image classifier", ["geochronology", "machine-learning"], "planning",
-      `Classify cathodoluminescence images of zircon grains (oscillatory zoning, cores, rims) to speed up spot selection for **LA-ICP-MS**.
-
-## Structure
-
-\`\`\`tree
-zircon-cl/
-├── README.md
-├── pyproject.toml
-├── src/zircon_cl/
-│   ├── segment.py      # cellpose wrapper
-│   ├── classify.py     # texture → zoning type
-│   └── export.py       # spot list for the laser
-└── tests/
-\`\`\`
-
-## Pipeline
-
-\`\`\`mermaid
-flowchart LR
-  mosaic[CL mosaic] --> seg[Segment grains] --> cls[Classify zoning] --> spots[Spot CSV]
-\`\`\`
-
-## Classes
-
-| Zoning | Typical origin | Spot? |
-| --- | --- | --- |
-| Oscillatory | Magmatic | ✓ |
-| Sector | Fast growth | maybe |
-| Core–rim | Inheritance | rim + core |
-
-## Next steps
-
-- [x] Export 3 CL mosaics
-- [ ] Label 30 grains in napari
-- [ ] Try cellpose \`cyto2\` model
-
-Age check: $t = \\frac{1}{\\lambda}\\ln\\left(1 + \\frac{^{206}Pb^*}{^{238}U}\\right)$
-
-\`\`\`python
-from cellpose import models
-model = models.Cellpose(model_type="cyto2")
-masks, *_ = model.eval(img, diameter=40)
-\`\`\`
-`, 2),
-    mk("paleomag-field-app", "Offline paleomag field notebook", ["paleomagnetism", "mobile"], "idea",
-      "Phone app for logging cores in the field: GPS, sun/magnetic compass, photos, sync to MagIC format later.", 6),
-    mk("tims-run-dashboard", "Live TIMS run dashboard", ["tims", "instrument"], "active",
-      "Stream ratios from the Phoenix during a run and show drift, beam stability and an ETA.", 12, "demo-lab/tims-data-reduction"),
-    mk("magnetometer-firmware-self-test", "Magnetometer firmware self-test", ["embedded"], "idea",
-      "Run a calibration check at power-on and refuse to measure when the noise floor is too high.", 15),
-  ];
-  return {
-    repo: `demo-user/${IDEAS_REPO}`, url: "https://github.com/", branch: "main", ideas, templateCurrent: true, plannerInstalled: true,
-    lastRun: { status: "completed", conclusion: "success", url: "https://github.com/", createdAt: new Date(Date.now() - 5 * 3600e3).toISOString() },
-    plans: {
-      "zircon-image-classifier": {
-        slug: "zircon-image-classifier", sourceHash: "", model: "claude-sonnet-4-6", refinedAt: new Date(Date.now() - 5 * 3600e3).toISOString(),
-        related: ["napari/napari", "scikit-image/scikit-image", "MouseLand/cellpose"],
-        body: `## Summary
-A small Python tool that segments zircon grains in CL mosaics and labels internal textures so analysts can pick laser spots faster.
-
-## Goals
-- Segment grains in whole-mount CL mosaics
-- Label zoning type per grain (oscillatory, sector, core–rim, homogeneous)
-- Export spot suggestions as CSV for the laser software
-
-## Reuse before you build
-- **cellpose**: pretrained segmentation that handles touching grains; fine-tune on ~200 labelled grains
-- **napari**: annotation UI for labels and for reviewing predictions
-- **scikit-image**: texture features for a fast baseline classifier
-
-## Proposed approach
-Python package + napari plugin. Segmentation with cellpose → per-grain crops → gradient-boosted baseline on texture features, then a small CNN if needed.
-
-## Milestones
-- [ ] Label 200 grains in napari (1 week)
-- [ ] Segmentation fine-tune + metrics (1 week)
-- [ ] Texture classifier baseline (3 days)
-- [ ] Spot-suggestion export (2 days)
-
-## First issues to open
-- Set up package skeleton with pyproject and CI
-- Write mosaic loader for the lab's CL TIFF exports
-- Add napari labelling workflow and label schema
-- Fine-tune cellpose on labelled grains
-- Baseline texture classifier with cross-validation
-- CSV export of suggested spots
-
-## Risks and open questions
-- Label consistency between analysts
-- CL brightness varies between sessions — normalise per mosaic?
-
-## Next step today
-Export 3 representative CL mosaics and label 30 grains in napari.
-
-## Changes since last plan
-First plan.`,
-      },
-    },
-  };
-}
-
-const PAD_CACHE = "cache.json";
-
-function usePad() {
-  const { token, demo } = useApp();
-  const login = useRepos().data?.viewer?.login;
-  const qc = useQueryClient();
-  const key = ["pad", demo ? "demo" : login];
-  const q = useQuery({
-    queryKey: key,
-    enabled: demo || (!!token && !!login),
-    queryFn: async () => {
-      if (demo) return demoPad();
-      const pad = await loadPad(token!, login!);
-      void kvSet(`pad:${login}`, pad, PAD_CACHE); // opens instantly next time
-      return pad;
-    },
-    refetchInterval: (q) => (q.state.data?.lastRun && q.state.data.lastRun.status !== "completed" ? 15_000 : 60_000),
-    staleTime: 20_000,
-  });
-  // Show the last saved Idea Pad immediately while GitHub is asked for changes.
-  useEffect(() => {
-    if (demo || !login || qc.getQueryData(key)) return;
-    void kvGet<IdeaPad>(`pad:${login}`, PAD_CACHE).then((c) => {
-      if (c?.ideas && !qc.getQueryData(key)) qc.setQueryData(key, c, { updatedAt: 0 });
-    });
-  }, [login, demo]); // eslint-disable-line react-hooks/exhaustive-deps
-  return q;
-}
-
-/** Slug of a just-created idea whose editor should take focus when it mounts. */
-let focusNext: string | null = null;
-/** That idea was spoken, and the user wants spoken ideas structured right away. */
-let formatNext = false;
 
 /** Turns a dropped/imported .md file into an idea (title from front matter, first heading or file name). */
 function fromMarkdownFile(name: string, text: string): { title: string; body: string; tags: string[] } {
@@ -192,19 +47,19 @@ function fromMarkdownFile(name: string, text: string): { title: string; body: st
 /** Where dictation learns names and terms from. */
 const vocabTexts = (pad: IdeaPad) => pad.ideas.map((i) => `${i.tags.join(", ")}\n${i.title}\n${i.body}`);
 
-export function Ideas({ slug, repo }: { slug: string | null; repo: string | null }) {
+export function Ideas({ slug }: { slug: string | null }) {
   const { token, demo, settings } = useApp();
   const repoList = useRepos().data;
   const login = repoList?.viewer?.login;
-  const qc = useQueryClient();
-  const { data: pad, isLoading, error, refetch } = usePad();
+  const { data: pad, isLoading, error, refetch, setPad } = usePad();
   const [busy, setBusy] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [filter, setFilter] = useState("");
   const [capture, setCapture] = useState("");
   const [dropping, setDropping] = useState(false);
   const captureRef = useRef<HTMLInputElement>(null);
-  const key = ["pad", demo ? "demo" : login];
+  const edits = useIdeaEdits(setErr);
+  const create: typeof edits.create = (...a) => { setCapture(""); return edits.create(...a); };
 
   // ⌘N anywhere in the Idea Pad (or "New Idea…" in the menu bar) → capture box.
   useEffect(() => {
@@ -221,20 +76,18 @@ export function Ideas({ slug, repo }: { slug: string | null; repo: string | null
     if (slug === "_new") setTimeout(() => captureRef.current?.focus(), 50);
   }, [slug]);
 
-  const setPad = (fn: (p: IdeaPad) => IdeaPad) => qc.setQueryData<IdeaPad | null>(key, (p) => (p ? fn(p) : p));
-
   const ideas = useMemo(() => {
     const f = filter.trim().toLowerCase();
     return (pad?.ideas ?? []).filter((i) => !f || `${i.title} ${i.tags.join(" ")} ${i.body}`.toLowerCase().includes(f));
   }, [pad, filter]);
   const repos = useMemo(() => repoList?.repos ?? [], [repoList]);
   const index = useMemo(() => buildIndex(repos), [repos]);
-  const links = useMemo(() => linkAll(pad?.ideas ?? [], repos), [pad, repos]);
+  const links = useIdeaLinks();
   const current = pad?.ideas.find((i) => i.slug === slug) ?? null;
 
   useEffect(() => {
-    if (pad && !slug && !repo && pad.ideas[0] && window.innerWidth > 900) navigate(`#/ideas/${pad.ideas[0].slug}`);
-  }, [pad, slug, repo]);
+    if (pad && !slug && pad.ideas[0] && window.innerWidth > 900) navigate(`#/ideas/${pad.ideas[0].slug}`);
+  }, [pad, slug]);
 
   const importFiles = useCallback(async (files: FileList | File[]) => {
     for (const f of [...files].filter((f) => /\.(md|markdown|txt)$/i.test(f.name) && f.size < 1_000_000)) {
@@ -253,37 +106,6 @@ export function Ideas({ slug, repo }: { slug: string | null; repo: string | null
       setErr((e as Error).message);
     } finally {
       setBusy(null);
-    }
-  }
-
-  async function create(title: string, body = "", tags: string[] = [], repo?: string) {
-    if (!pad || !title.trim()) return;
-    let slug = slugify(title) || "note";
-    while (pad.ideas.some((i) => i.slug === slug) || slug === "_new") slug += "-2";
-    const idea: Idea = { slug, sha: null, title: title.trim(), tags, status: "idea", created: new Date().toISOString(), body, repo, raw: "" };
-    setPad((p) => ({ ...p, ideas: [{ ...idea, raw: serialize(idea) }, ...p.ideas] }));
-    focusNext = slug;
-    navigate(`#/ideas/${slug}`);
-    setCapture("");
-    if (demo) return;
-    try {
-      const saved = await saveIdea(token!, pad.repo, idea);
-      setPad((p) => ({ ...p, ideas: p.ideas.map((i) => (i.slug === slug ? saved : i)) }));
-    } catch (e) {
-      setErr((e as Error).message);
-    }
-  }
-
-  /** Links (or unlinks) an idea that isn't open in the editor. */
-  async function linkIdea(idea: Idea, repo: string) {
-    if (!pad) return;
-    const next: Idea = { ...idea, ...readDraft(pad.repo, idea.slug), sha: idea.sha, repo }; // include edits not synced yet
-    try {
-      const saved = demo ? { ...next, raw: serialize(next) } : await saveIdea(token!, pad.repo, next);
-      clearDraft(pad.repo, idea.slug);
-      setPad((p) => ({ ...p, ideas: p.ideas.map((i) => (i.slug === idea.slug ? saved : i)) }));
-    } catch (e) {
-      setErr((e as Error).message);
     }
   }
 
@@ -324,13 +146,13 @@ export function Ideas({ slug, repo }: { slug: string | null; repo: string | null
         <form className="capture" onSubmit={(e) => { e.preventDefault(); void create(capture); }}>
           <Icon name="bulb" size={16} />
           <input ref={captureRef} value={capture} onChange={(e) => setCapture(e.target.value)} placeholder="New idea… (⌘N, Enter)" aria-label="New idea title" />
-          <CaptureVoice texts={vocabTexts(pad)} onIdea={(title, body) => { formatNext = settings.afterVoice === "structure"; void create(title, body); }} />
+          <CaptureVoice texts={vocabTexts(pad)} onIdea={(title, body) => { justCreated.format = settings.afterVoice === "structure"; void create(title, body); }} />
         </form>
         <div className="search-box small-box">
           <Icon name="search" size={13} />
           <input value={filter} onChange={(e) => setFilter(e.target.value)} placeholder="Search ideas" aria-label="Search ideas" />
         </div>
-        <IdeaList pad={pad} ideas={ideas} links={links} repos={repos} filter={filter} slug={slug} repo={repo} statusLabel={(s) => STATUSES.find((x) => x.id === s)?.label ?? s} />
+        <IdeaList pad={pad} ideas={ideas} links={links} repos={repos} filter={filter} slug={slug} statusLabel={(s) => STATUSES.find((x) => x.id === s)?.label ?? s} />
         <label className="import-md small muted">
           <Icon name="plus" size={12} /> Import .md files
           <input type="file" accept=".md,.markdown,.txt,text/markdown" multiple hidden onChange={(e) => { if (e.target.files) void importFiles(e.target.files); e.target.value = ""; }} />
@@ -345,9 +167,7 @@ export function Ideas({ slug, repo }: { slug: string | null; repo: string | null
       </aside>
       <main className="idea-main">
         {err && <p className="error">{err}</p>}
-        {repo ? (
-          <ProjectPage key={repo} name={repo} pad={pad} repos={repos} links={links} onCreate={(title) => create(title, "", [], repo)} onLink={linkIdea} />
-        ) : current ? (
+        {current ? (
           <IdeaEditor key={current.slug} pad={pad} idea={current} index={index} setPad={setPad} onError={setErr} />
         ) : (
           <Empty icon="bulb" title="Pick or capture an idea">
@@ -384,20 +204,6 @@ type EditLayout = "write" | "split";
 const pref = (k: string, d: string) => { try { return localStorage.getItem(k) ?? d; } catch { return d; } };
 const setPref = (k: string, v: string) => { try { localStorage.setItem(k, v); } catch { /* ignore */ } };
 
-// Unsaved edits are mirrored to local storage so nothing is lost offline or on quit.
-const draftKey = (repo: string, slug: string) => `idea-draft:${repo}/${slug}`;
-function readDraft(repo: string, slug: string): Idea | null {
-  try { return JSON.parse(localStorage.getItem(draftKey(repo, slug)) ?? "null"); } catch { return null; }
-}
-function writeDraft(repo: string, d: Idea | null) {
-  try {
-    if (d) localStorage.setItem(draftKey(repo, d.slug), JSON.stringify(d));
-  } catch { /* ignore */ }
-}
-function clearDraft(repo: string, slug: string) {
-  try { localStorage.removeItem(draftKey(repo, slug)); } catch { /* ignore */ }
-}
-
 function IdeaEditor({ pad, idea, index, setPad, onError }: {
   pad: IdeaPad; idea: Idea; index: Index; setPad: (fn: (p: IdeaPad) => IdeaPad) => void; onError: (m: string | null) => void;
 }) {
@@ -411,7 +217,7 @@ function IdeaEditor({ pad, idea, index, setPad, onError }: {
   const [save, setSave] = useState<"saved" | "saving" | "dirty" | "offline" | "error">(() => (draft !== idea ? "dirty" : "saved"));
   const [tab, setTab] = useState<"note" | "plan">("note");
   // Notes open rendered, like a .md file on GitHub; Edit (or double-click) shows the source.
-  const [editing, setEditing] = useState(() => focusNext === idea.slug || !idea.body.trim());
+  const [editing, setEditing] = useState(() => justCreated.slug === idea.slug || !idea.body.trim());
   const [layout, setLayoutS] = useState<EditLayout>(() => pref("idea-edit-layout", window.innerWidth > 1180 ? "split" : "write") as EditLayout);
   const setLayout = (l: EditLayout) => { setLayoutS(l); setPref("idea-edit-layout", l); };
   const mode = !editing ? "preview" : layout;
@@ -525,11 +331,11 @@ function IdeaEditor({ pad, idea, index, setPad, onError }: {
   }
   useEffect(() => {
     if (draft !== idea) schedule(300); // a restored local draft: sync it
-    if (focusNext === idea.slug) {
-      focusNext = null;
+    if (justCreated.slug === idea.slug) {
+      justCreated.slug = null;
       setTimeout(() => editor.current?.focusAt(latest.current.body.length), 30);
-      if (formatNext) setTimeout(() => void format("structure"), 60);
-      formatNext = false;
+      if (justCreated.format) setTimeout(() => void format("structure"), 60);
+      justCreated.format = false;
     }
     const onHide = () => { if (timer.current) void flush(); };
     window.addEventListener("pagehide", onHide);

@@ -1,4 +1,4 @@
-import { CIBadge, Empty, Progress, RepoIcon, Sparkline, Spinner, Stat } from "../components/bits";
+import { CIBadge, Empty, Progress, Sparkline, Spinner, Stat } from "../components/bits";
 import { Icon, type IconName } from "../components/Icon";
 import { CategorySelect } from "../components/RepoCard";
 import { ago, commits30, isOverdue, num, repoProgress, shortDate } from "../lib/format";
@@ -22,7 +22,7 @@ function IconEditor({ nwo, current, onSave }: { nwo: string; current: string; on
 }
 
 const TABS: { id: string; label: string; icon: IconName }[] = [
-  { id: "overview", label: "Overview", icon: "home" },
+  { id: "activity", label: "Overview", icon: "home" },
   { id: "issues", label: "Issues", icon: "issue" },
   { id: "pulls", label: "Pull requests", icon: "pr" },
   { id: "milestones", label: "Milestones", icon: "milestone" },
@@ -46,15 +46,16 @@ function Ext({ url, children, className }: { url: string; children: React.ReactN
   );
 }
 
-export function RepoDetail({ nameWithOwner, tab }: { nameWithOwner: string; tab: string }) {
+/** Issues, pull requests, commits and builds of one repository. */
+export function RepoActivity({ nameWithOwner, tab }: { nameWithOwner: string; tab: string }) {
   const { tracked, update, iconOverrides } = useApp();
   const { repo, data: d, isLoading, error, loadingList } = useRepoDetail(nameWithOwner);
 
   if (loadingList) return <div className="center-fill"><Spinner /></div>;
   if (!repo)
     return (
-      <Empty icon="folder" title="Repository not in your dashboard">
-        <a className="btn" href={href.home()}>Back to dashboard</a>
+      <Empty icon="folder" title="Not one of your projects yet">
+        <a className="btn" href={href.home()}>All projects</a>
       </Empty>
     );
 
@@ -69,28 +70,19 @@ export function RepoDetail({ nameWithOwner, tab }: { nameWithOwner: string; tab:
   };
 
   return (
-    <div className="page">
-      <a className="back small" href={href.home()}>
-        <Icon name="back" size={14} /> Dashboard
-      </a>
-      <header className="detail-head">
-        <RepoIcon repo={repo} size={64} />
-        <div className="grow">
-          <h1 className="row gap wrap">
-            {repo.name}
-            {repo.isPrivate && <span className="chip"><Icon name="lock" size={12} /> private</span>}
-            {repo.isArchived && <span className="chip">archived</span>}
-            <CIBadge state={repo.ci} label failing={repo.ciFailing} />
-          </h1>
-          <div className="muted">{repo.owner}</div>
-          <p>{repo.description}</p>
-          <div className="row gap wrap">
-            {repo.topics.map((t) => <span key={t} className="chip">{t}</span>)}
-          </div>
-        </div>
-        <div className="detail-actions">
+    <div className="activity">
+      <nav className="tabs" role="tablist">
+        {TABS.map((t) => (
+          <a key={t.id} role="tab" aria-selected={tab === t.id} className={tab === t.id ? "on" : ""} href={href.repo(nameWithOwner, t.id)}>
+            <Icon name={t.icon} size={14} /> {t.label}
+            {counts[t.id] != null && <span className="count">{num(counts[t.id]!)}</span>}
+          </a>
+        ))}
+      </nav>
+
+      {tab === "activity" && (
+        <div className="activity-tools">
           <CategorySelect repo={repo} />
-          <Ext className="btn" url={repo.url}><Icon name="github" /> Open on GitHub</Ext>
           {repo.homepageUrl && <Ext className="btn ghost" url={repo.homepageUrl}><Icon name="external" /> Website</Ext>}
           {repo.tracked && (
             <button className="btn ghost" onClick={() => update("tracked", tracked.filter((t) => t.toLowerCase() !== repo.nameWithOwner.toLowerCase()))}>
@@ -106,21 +98,10 @@ export function RepoDetail({ nameWithOwner, tab }: { nameWithOwner: string; tab:
             })
           } />
         </div>
-      </header>
-
-      <nav className="tabs" role="tablist">
-        {TABS.map((t) => (
-          <a key={t.id} role="tab" aria-selected={tab === t.id} className={tab === t.id ? "on" : ""} href={href.repo(nameWithOwner, t.id)}>
-            <Icon name={t.icon} size={14} /> {t.label}
-            {counts[t.id] != null && <span className="count">{num(counts[t.id]!)}</span>}
-          </a>
-        ))}
-        <a href={href.project(nameWithOwner)} title="README, structure and ideas, in the Idea Pad"><Icon name="bulb" size={14} /> README & ideas</a>
-      </nav>
-
+      )}
       {error && <p className="error">{(error as Error).message}</p>}
 
-      {tab === "overview" && (
+      {tab === "activity" && (
         <div className="detail-grid">
           <div className="stats">
             <Stat icon="issue" label="Open issues" value={repo.openIssues} sub={`${repo.closedIssues} closed`} onClick={() => navigate(href.repo(nameWithOwner, "issues"))} />
@@ -176,7 +157,7 @@ export function RepoDetail({ nameWithOwner, tab }: { nameWithOwner: string; tab:
         </div>
       )}
 
-      {tab !== "overview" && isLoading && <div className="center-fill"><Spinner /></div>}
+      {tab !== "activity" && isLoading && <div className="center-fill"><Spinner /></div>}
 
       {d && tab === "issues" && (
         <div className="card panel">

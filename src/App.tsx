@@ -1,8 +1,9 @@
 import { lazy, Suspense, useEffect, useState } from "react";
 import { Spinner } from "./components/bits";
-import { Icon } from "./components/Icon";
 import { Login } from "./components/Login";
-import { Sidebar } from "./components/Sidebar";
+import { Finder } from "./components/Finder";
+import { TopBar } from "./components/TopBar";
+import { UpdateBanner } from "./components/UpdateBanner";
 import { ErrorBoundary } from "./components/ErrorBoundary";
 import { isTauri, listen } from "./lib/platform";
 import { applyMode, applyPalette } from "./lib/themes";
@@ -13,9 +14,10 @@ import { useApp } from "./lib/state";
 import { Dashboard } from "./views/Dashboard";
 import type { DrillKind } from "./components/Drilldown";
 import { Discover } from "./views/Discover";
-import { RepoDetail } from "./views/RepoDetail";
+import { Graphs } from "./views/Graphs";
 import { Settings } from "./views/Settings";
 import { Teams } from "./views/Teams";
+import { Workspace } from "./views/Workspace";
 // The Idea Pad (with its Markdown renderer) loads on demand to keep startup fast.
 const Ideas = lazy(() => import("./views/Ideas").then((m) => ({ default: m.Ideas })));
 import { TrayPopover } from "./views/TrayPopover";
@@ -33,7 +35,7 @@ function useTheme() {
 
 function Shell() {
   const route = useRoute();
-  const [navOpen, setNavOpen] = useState(false);
+  const [finding, setFinding] = useState(false);
   useTraySync();
   useUpdateScheduler();
 
@@ -44,28 +46,41 @@ function Shell() {
     return () => off();
   }, []);
 
+  // "/" or ⌘K opens the finder anywhere; the overview keeps "/" for its own filter.
+  const overview = route.view === "dashboard";
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const typing = (e.target as HTMLElement).closest("input, textarea, select, [contenteditable]");
+      const k = (e.metaKey || e.ctrlKey) && !e.shiftKey && e.key.toLowerCase() === "k";
+      if ((k && !typing) || (e.key === "/" && !typing && !overview && !e.metaKey && !e.ctrlKey && !e.altKey)) {
+        e.preventDefault();
+        if (!document.querySelector(".modal-back")) setFinding(true);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [overview]);
+
   return (
     <div className="app">
-      <Sidebar route={route} open={navOpen} onClose={() => setNavOpen(false)} />
+      <TopBar route={route} onFind={() => setFinding(true)} />
       <main className="main">
-        <div className="mobile-bar">
-          <button className="icon-btn" onClick={() => setNavOpen(true)} aria-label="Menu"><Icon name="menu" size={20} /></button>
-          <img src="/icon.svg" alt="" width={22} height={22} />
-          <strong>RepoHub</strong>
-        </div>
         <ErrorBoundary where={`view:${route.view}`} resetKey={location.hash}>
+          {(route.view === "home" || route.view === "repo") && <Workspace name={route.view === "repo" ? route.nameWithOwner : null} tab={route.view === "repo" ? route.tab : "structure"} />}
+          {route.view === "graphs" && <Graphs graph={route.graph} />}
           {route.view === "dashboard" && <Dashboard category={route.category} drill={(route.drill as DrillKind | null | undefined) ?? null} />}
-          {route.view === "repo" && <RepoDetail key={route.nameWithOwner} nameWithOwner={route.nameWithOwner} tab={route.tab} />}
           {route.view === "discover" && <Discover />}
           {route.view === "teams" && <Teams />}
           {route.view === "ideas" && (
             <Suspense fallback={<div className="center-fill"><Spinner /></div>}>
-              <Ideas slug={route.slug} repo={route.repo} />
+              <Ideas slug={route.slug} />
             </Suspense>
           )}
           {route.view === "settings" && <Settings />}
         </ErrorBoundary>
       </main>
+      <div className="update-float"><UpdateBanner /></div>
+      {finding && <Finder onClose={() => setFinding(false)} />}
     </div>
   );
 }

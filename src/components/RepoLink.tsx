@@ -37,7 +37,7 @@ export function RepoLink({ idea, plan, link, index, onChange }: {
       <Icon name="folder" size={14} />
       {link.repo ? (
         <>
-          <a href={href.project(link.repo)} title={link.repo}><b>{short(link.repo)}</b></a>
+          <a href={href.repo(link.repo)} title={link.repo}><b>{short(link.repo)}</b></a>
           {link.how === "auto" && (
             <>
               <span className="muted">linked automatically ({link.words.join(", ")})</span>

@@ -6,6 +6,7 @@ import { kvGet, kvSet } from "./storage";
 import type { Category, Settings, Team } from "./types";
 
 export const DEFAULT_SETTINGS: Settings = {
+  layout: "outline",
   pollMinutes: 2,
   includeForks: false,
   includeArchived: false,

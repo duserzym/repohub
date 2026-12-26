@@ -63,19 +63,6 @@ export async function fetchProject(token: string, nameWithOwner: string): Promis
   };
 }
 
-/** Second-level headings of a README (first-level ones when there are no others). */
-export function sections(md: string): string[] {
-  const found: { depth: number; text: string }[] = [];
-  let fence = false;
-  for (const line of md.split("\n")) {
-    if (/^\s*(```|~~~)/.test(line)) fence = !fence;
-    const m = !fence && /^(#{1,2})\s+(.+?)\s*#*$/.exec(line);
-    if (m) found.push({ depth: m[1].length, text: m[2].replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1").replace(/<[^>]+>|[*_`]/g, "").trim() });
-  }
-  const h2 = found.filter((f) => f.depth === 2);
-  return (h2.length ? h2 : found.slice(1)).map((f) => f.text).filter(Boolean);
-}
-
 // ------------------------------------------------- links and images in READMEs
 
 const images = new Map<string, Promise<string | null>>();

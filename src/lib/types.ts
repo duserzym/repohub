@@ -76,6 +76,8 @@ export interface Team {
 export type MenuBarStat = "issues" | "prs" | "ci" | "commits" | "progress";
 
 export interface Settings {
+  /** How projects are shown: a list with an outline, or a mind map. */
+  layout: "outline" | "map";
   pollMinutes: number;
   includeForks: boolean;
   includeArchived: boolean;
