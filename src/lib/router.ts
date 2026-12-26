@@ -1,13 +1,14 @@
 import { useEffect, useState } from "react";
 
 // Tiny hash router: #/  #/c/<category>  #/repo/<owner>/<name>  #/discover  #/teams  #/settings  #/tray
+// Idea Pad: #/ideas/<slug>, or #/ideas/r/<owner>/<name> for a repository's page
 
 export type Route =
   | { view: "dashboard"; category: string | null; drill?: string | null }
   | { view: "repo"; nameWithOwner: string; tab: string }
   | { view: "discover" }
   | { view: "teams" }
-  | { view: "ideas"; slug: string | null }
+  | { view: "ideas"; slug: string | null; repo: string | null }
   | { view: "settings" }
   | { view: "tray" };
 
@@ -25,7 +26,8 @@ export function parse(hash: string): Route {
     case "teams":
       return { view: "teams" };
     case "ideas":
-      return { view: "ideas", slug: parts[1] ?? null };
+      if (parts[1] === "r" && parts[2] && parts[3]) return { view: "ideas", slug: null, repo: `${parts[2]}/${parts[3]}` };
+      return { view: "ideas", slug: parts[1] ?? null, repo: null };
     case "settings":
       return { view: "settings" };
     case "tray":
@@ -43,6 +45,7 @@ export const href = {
   discover: () => "#/discover",
   teams: () => "#/teams",
   ideas: (slug?: string) => (slug ? `#/ideas/${slug}` : "#/ideas"),
+  project: (nwo: string) => `#/ideas/r/${nwo}`,
   settings: () => "#/settings",
 };
 

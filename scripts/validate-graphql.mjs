@@ -5,7 +5,7 @@ import { buildSchema, parse, validate } from "graphql";
 import { schema } from "@octokit/graphql-schema";
 
 const out = await build({
-  stdin: { contents: `export { QUERIES } from "./src/lib/github.ts"; export { PAD_QUERIES } from "./src/lib/ideas.ts"; export { ITEM_QUERIES } from "./src/lib/workitems.ts";`, resolveDir: process.cwd(), loader: "ts" },
+  stdin: { contents: `export { QUERIES } from "./src/lib/github.ts"; export { PAD_QUERIES } from "./src/lib/ideas.ts"; export { PROJECT_QUERIES } from "./src/lib/project.ts"; export { ITEM_QUERIES } from "./src/lib/workitems.ts";`, resolveDir: process.cwd(), loader: "ts" },
   plugins: [{
     name: "raw",
     setup(b) {
@@ -18,7 +18,7 @@ const out = await build({
 const mod = await import(`data:text/javascript;base64,${Buffer.from(out.outputFiles[0].text).toString("base64")}`);
 const s = buildSchema(schema.idl, { assumeValidSDL: true, assumeValid: true });
 let bad = 0;
-for (const [name, q] of Object.entries({ ...mod.QUERIES, ...mod.PAD_QUERIES, ...mod.ITEM_QUERIES })) {
+for (const [name, q] of Object.entries({ ...mod.QUERIES, ...mod.PAD_QUERIES, ...mod.PROJECT_QUERIES, ...mod.ITEM_QUERIES })) {
   const errors = validate(s, parse(q));
   console.log(`${errors.length ? "✗" : "✓"} ${name}`);
   for (const e of errors) { bad++; console.log("   ", e.message); }

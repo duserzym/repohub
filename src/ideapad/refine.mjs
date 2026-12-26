@@ -1,24 +1,29 @@
-// repohub-ideas planner v1
+// repohub-ideas planner v2
 // Runs daily in GitHub Actions (see .github/workflows/refine-plans.yml).
 // For every idea in ideas/*.md that is new or changed (or whose plan is over a
 // week old) it:
 //   1. searches GitHub for related, ready-to-use projects
 //   2. asks a language model to write or refine a development plan
 //   3. writes plans/<idea>.md and refreshes the README index
-// Model: GitHub Models (no setup, uses the workflow's GITHUB_TOKEN) by default.
-// Set the repository secret ANTHROPIC_API_KEY to use Claude instead, and the
-// repository variable MODEL to pick a specific model.
+// Needs the repository secret ANTHROPIC_API_KEY (plans are written by Claude).
+// Set the repository variable MODEL to pick a specific model.
 
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 
 const TOKEN = process.env.GITHUB_TOKEN;
 const ANTHROPIC = process.env.ANTHROPIC_API_KEY || "";
-const MODEL = process.env.MODEL || (ANTHROPIC ? "claude-sonnet-4-6" : "openai/gpt-4o");
+const MODEL = process.env.MODEL || "claude-sonnet-4-6";
 const FORCE = process.env.FORCE === "true";
 const ONLY = (process.env.ONLY || "").trim();
 const MAX_PER_RUN = 12;
 const WEEK = 7 * 864e5;
+
+if (!ANTHROPIC) {
+  // A warning, not a failure: otherwise GitHub would send an email every morning.
+  console.log("::warning::No plans written: add the repository secret ANTHROPIC_API_KEY (Settings > Secrets and variables > Actions).");
+  process.exit(0);
+}
 
 // ------------------------------------------------------------- front matter
 function parse(text) {
@@ -74,24 +79,14 @@ async function related(title, tags, body) {
 
 // -------------------------------------------------------------------- model
 async function complete(system, user) {
-  if (ANTHROPIC) {
-    const r = await fetch("https://api.anthropic.com/v1/messages", {
-      method: "POST",
-      headers: { "x-api-key": ANTHROPIC, "anthropic-version": "2023-06-01", "content-type": "application/json" },
-      body: JSON.stringify({ model: MODEL, max_tokens: 4000, system, messages: [{ role: "user", content: user }] }),
-    });
-    const j = await r.json();
-    if (!r.ok) throw new Error(`Anthropic ${r.status}: ${JSON.stringify(j).slice(0, 300)}`);
-    return j.content.map((c) => c.text ?? "").join("");
-  }
-  const r = await fetch("https://models.github.ai/inference/chat/completions", {
+  const r = await fetch("https://api.anthropic.com/v1/messages", {
     method: "POST",
-    headers: { Authorization: `Bearer ${TOKEN}`, "Content-Type": "application/json", Accept: "application/json" },
-    body: JSON.stringify({ model: MODEL, temperature: 0.3, messages: [{ role: "system", content: system }, { role: "user", content: user }] }),
+    headers: { "x-api-key": ANTHROPIC, "anthropic-version": "2023-06-01", "content-type": "application/json" },
+    body: JSON.stringify({ model: MODEL, max_tokens: 4000, system, messages: [{ role: "user", content: user }] }),
   });
   const j = await r.json();
-  if (!r.ok) throw new Error(`GitHub Models ${r.status}: ${JSON.stringify(j).slice(0, 300)}`);
-  return j.choices[0].message.content;
+  if (!r.ok) throw new Error(`Anthropic ${r.status}: ${JSON.stringify(j).slice(0, 300)}`);
+  return j.content.map((c) => c.text ?? "").join("");
 }
 
 const SYSTEM = `You are a pragmatic senior research-software engineer. You turn rough project ideas into concrete, realistic development plans for a scientist who builds open-source tools.

@@ -41,7 +41,11 @@ A lightweight, fast dashboard, with a crisp "Porcelain & Sapphire" glass theme (
   2. searches GitHub for related, ready-to-use projects
   3. writes or refines a development plan for each one (summary, goals, what to reuse, approach, milestones, first issues, risks, next step)
   
-  Plans appear next to each idea in the app, and **Refine now** runs the planner on demand. It uses GitHub Models with no setup; add an `ANTHROPIC_API_KEY` secret to the ideas repo to use Claude instead, and a `MODEL` repository variable to pick a model.
+  Plans appear next to each idea in the app, and **Refine now** runs the planner on demand. Plans are written by Claude: add an `ANTHROPIC_API_KEY` secret to the ideas repo, and optionally a `MODEL` repository variable to pick a model.
+- **Ideas linked to repositories.** The Idea Pad groups ideas under the repository they belong to.
+  - An idea whose title contains a repository's name is linked automatically; looser matches are offered as one-click suggestions. You can keep, change or remove any link, and the choice is saved in the note as `repo: "owner/name"`.
+  - Each repository has a page with a clickable map (ideas, README sections, folders), its rendered README, its file structure and its ideas.
+  - **Create repository** turns an idea into a new GitHub repository (private unless you say otherwise) with a README made from the note and its plan, which you can edit first.
 - **Dictation.** Click the microphone in "New idea" to speak an idea and get a titled note, or press `⌘⇧D` in a note to dictate at the cursor. On the Mac, speech is recognized on the device by Apple's models, so there is nothing to install and audio is never uploaded. It learns names and terms from your ideas, and you can add more in Settings. Fillers are removed and the text arrives as Markdown. Say "new section", "new paragraph", "bullet point" or "next task" to structure as you go. Needs macOS 13 or later (macOS 26 for Apple's newest model).
 - **One-click formatting.** **Format** (`⌘⇧F`) restructures a rough note with headings, lists and to-dos, and adds a separate "Suggestions" section with questions, approaches and next steps. It uses Claude if you add your API key in Settings, else Apple's on-device model (Apple Intelligence), else built-in rules (structure only). Undo is one click, and RepoHub warns you if a number from your note went missing.
 - **Markdown shortcuts.** `⌘1` to `⌘6` for titles and sections, `⌘0` for plain text, plus bold, lists, checkboxes, moving lines and more. The keyboard button in the toolbar lists them all.
@@ -111,6 +115,8 @@ src/                    React UI (Vite, TypeScript, no UI framework)
   lib/github.ts         GraphQL + REST client, all queries in one place
   lib/queries.ts        TanStack Query hooks (polling, caching, tray sync)
   lib/summary.ts        stats, "needs attention", menu-bar title
+  lib/links.ts          matching ideas to repositories
+  lib/project.ts        repository pages, README links/images, idea → new repository
   lib/categories.ts     default categories + keyword auto-classification
   lib/icons.ts          repo icon discovery and caching
   lib/state.tsx         settings, categories, assignments, tracked repos, teams

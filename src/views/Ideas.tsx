@@ -18,6 +18,10 @@ import { openUrl } from "../lib/platform";
 import { useRepos } from "../lib/queries";
 import { navigate } from "../lib/router";
 import { useApp } from "../lib/state";
+import { buildIndex, linkAll, linkFor, type Index } from "../lib/links";
+import { IdeaList } from "../components/IdeaList";
+import { RepoLink } from "../components/RepoLink";
+import { ProjectPage } from "./Project";
 
 const STATUSES: { id: IdeaStatus; label: string }[] = [
   { id: "idea", label: "Idea" },
@@ -29,8 +33,8 @@ const STATUSES: { id: IdeaStatus; label: string }[] = [
 // ------------------------------------------------------------------ data
 
 function demoPad(): IdeaPad {
-  const mk = (slug: string, title: string, tags: string[], status: IdeaStatus, body: string, days: number): Idea => {
-    const i = { slug, sha: "demo", title, tags, status, created: new Date(Date.now() - days * 864e5).toISOString(), body, raw: "" };
+  const mk = (slug: string, title: string, tags: string[], status: IdeaStatus, body: string, days: number, repo?: string): Idea => {
+    const i = { slug, sha: "demo", title, tags, status, created: new Date(Date.now() - days * 864e5).toISOString(), body, repo, raw: "" };
     return { ...i, raw: serialize(i) };
   };
   const ideas = [
@@ -82,14 +86,16 @@ masks, *_ = model.eval(img, diameter=40)
     mk("paleomag-field-app", "Offline paleomag field notebook", ["paleomagnetism", "mobile"], "idea",
       "Phone app for logging cores in the field: GPS, sun/magnetic compass, photos, sync to MagIC format later.", 6),
     mk("tims-run-dashboard", "Live TIMS run dashboard", ["tims", "instrument"], "active",
-      "Stream ratios from the Phoenix during a run and show drift, beam stability and an ETA.", 12),
+      "Stream ratios from the Phoenix during a run and show drift, beam stability and an ETA.", 12, "demo-lab/tims-data-reduction"),
+    mk("magnetometer-firmware-self-test", "Magnetometer firmware self-test", ["embedded"], "idea",
+      "Run a calibration check at power-on and refuse to measure when the noise floor is too high.", 15),
   ];
   return {
-    repo: `demo-user/${IDEAS_REPO}`, url: "https://github.com/", branch: "main", ideas, templateCurrent: true,
+    repo: `demo-user/${IDEAS_REPO}`, url: "https://github.com/", branch: "main", ideas, templateCurrent: true, plannerInstalled: true,
     lastRun: { status: "completed", conclusion: "success", url: "https://github.com/", createdAt: new Date(Date.now() - 5 * 3600e3).toISOString() },
     plans: {
       "zircon-image-classifier": {
-        slug: "zircon-image-classifier", sourceHash: "", model: "openai/gpt-4o", refinedAt: new Date(Date.now() - 5 * 3600e3).toISOString(),
+        slug: "zircon-image-classifier", sourceHash: "", model: "claude-sonnet-4-6", refinedAt: new Date(Date.now() - 5 * 3600e3).toISOString(),
         related: ["napari/napari", "scikit-image/scikit-image", "MouseLand/cellpose"],
         body: `## Summary
 A small Python tool that segments zircon grains in CL mosaics and labels internal textures so analysts can pick laser spots faster.
@@ -186,9 +192,10 @@ function fromMarkdownFile(name: string, text: string): { title: string; body: st
 /** Where dictation learns names and terms from. */
 const vocabTexts = (pad: IdeaPad) => pad.ideas.map((i) => `${i.tags.join(", ")}\n${i.title}\n${i.body}`);
 
-export function Ideas({ slug }: { slug: string | null }) {
+export function Ideas({ slug, repo }: { slug: string | null; repo: string | null }) {
   const { token, demo, settings } = useApp();
-  const login = useRepos().data?.viewer?.login;
+  const repoList = useRepos().data;
+  const login = repoList?.viewer?.login;
   const qc = useQueryClient();
   const { data: pad, isLoading, error, refetch } = usePad();
   const [busy, setBusy] = useState<string | null>(null);
@@ -220,11 +227,14 @@ export function Ideas({ slug }: { slug: string | null }) {
     const f = filter.trim().toLowerCase();
     return (pad?.ideas ?? []).filter((i) => !f || `${i.title} ${i.tags.join(" ")} ${i.body}`.toLowerCase().includes(f));
   }, [pad, filter]);
+  const repos = useMemo(() => repoList?.repos ?? [], [repoList]);
+  const index = useMemo(() => buildIndex(repos), [repos]);
+  const links = useMemo(() => linkAll(pad?.ideas ?? [], repos), [pad, repos]);
   const current = pad?.ideas.find((i) => i.slug === slug) ?? null;
 
   useEffect(() => {
-    if (pad && !slug && pad.ideas[0] && window.innerWidth > 900) navigate(`#/ideas/${pad.ideas[0].slug}`);
-  }, [pad, slug]);
+    if (pad && !slug && !repo && pad.ideas[0] && window.innerWidth > 900) navigate(`#/ideas/${pad.ideas[0].slug}`);
+  }, [pad, slug, repo]);
 
   const importFiles = useCallback(async (files: FileList | File[]) => {
     for (const f of [...files].filter((f) => /\.(md|markdown|txt)$/i.test(f.name) && f.size < 1_000_000)) {
@@ -246,11 +256,11 @@ export function Ideas({ slug }: { slug: string | null }) {
     }
   }
 
-  async function create(title: string, body = "", tags: string[] = []) {
+  async function create(title: string, body = "", tags: string[] = [], repo?: string) {
     if (!pad || !title.trim()) return;
     let slug = slugify(title) || "note";
     while (pad.ideas.some((i) => i.slug === slug) || slug === "_new") slug += "-2";
-    const idea: Idea = { slug, sha: null, title: title.trim(), tags, status: "idea", created: new Date().toISOString(), body, raw: "" };
+    const idea: Idea = { slug, sha: null, title: title.trim(), tags, status: "idea", created: new Date().toISOString(), body, repo, raw: "" };
     setPad((p) => ({ ...p, ideas: [{ ...idea, raw: serialize(idea) }, ...p.ideas] }));
     focusNext = slug;
     navigate(`#/ideas/${slug}`);
@@ -259,6 +269,19 @@ export function Ideas({ slug }: { slug: string | null }) {
     try {
       const saved = await saveIdea(token!, pad.repo, idea);
       setPad((p) => ({ ...p, ideas: p.ideas.map((i) => (i.slug === slug ? saved : i)) }));
+    } catch (e) {
+      setErr((e as Error).message);
+    }
+  }
+
+  /** Links (or unlinks) an idea that isn't open in the editor. */
+  async function linkIdea(idea: Idea, repo: string) {
+    if (!pad) return;
+    const next: Idea = { ...idea, ...readDraft(pad.repo, idea.slug), sha: idea.sha, repo }; // include edits not synced yet
+    try {
+      const saved = demo ? { ...next, raw: serialize(next) } : await saveIdea(token!, pad.repo, next);
+      clearDraft(pad.repo, idea.slug);
+      setPad((p) => ({ ...p, ideas: p.ideas.map((i) => (i.slug === idea.slug ? saved : i)) }));
     } catch (e) {
       setErr((e as Error).message);
     }
@@ -279,7 +302,7 @@ export function Ideas({ slug }: { slug: string | null }) {
           </p>
           <ul className="small muted">
             <li>Runs on GitHub's servers, so your Mac can be off.</li>
-            <li>Uses GitHub Models with no setup. To use Claude, add an <code>ANTHROPIC_API_KEY</code> secret to the repo.</li>
+            <li>Plans are written by Claude. They need an Anthropic API key, billed by Anthropic, saved as the secret <code>ANTHROPIC_API_KEY</code> in the ideas repo. Ideas work without it.</li>
             <li>Everything is plain files you own: <code>ideas/*.md</code> and <code>plans/*.md</code>.</li>
           </ul>
           <button className="btn primary big" disabled={!!busy || demo} onClick={setup}>
@@ -307,24 +330,7 @@ export function Ideas({ slug }: { slug: string | null }) {
           <Icon name="search" size={13} />
           <input value={filter} onChange={(e) => setFilter(e.target.value)} placeholder="Search ideas" aria-label="Search ideas" />
         </div>
-        <ul>
-          {ideas.map((i) => {
-            const plan = pad.plans[i.slug];
-            return (
-              <li key={i.slug}>
-                <a className={`idea-item${i.slug === slug ? " on" : ""}`} href={`#/ideas/${i.slug}`}>
-                  <strong className="truncate">{i.title}</strong>
-                  <span className="row gap small muted">
-                    <span className={`status-dot s-${i.status}`} />
-                    {STATUSES.find((s) => s.id === i.status)?.label}
-                    {plan ? <span className="plan-chip">plan</span> : null}
-                  </span>
-                </a>
-              </li>
-            );
-          })}
-          {!ideas.length && <li className="small muted pad-empty">{filter ? "No matches." : "No ideas yet. Type one above, or drop .md files here."}</li>}
-        </ul>
+        <IdeaList pad={pad} ideas={ideas} links={links} repos={repos} filter={filter} slug={slug} repo={repo} statusLabel={(s) => STATUSES.find((x) => x.id === s)?.label ?? s} />
         <label className="import-md small muted">
           <Icon name="plus" size={12} /> Import .md files
           <input type="file" accept=".md,.markdown,.txt,text/markdown" multiple hidden onChange={(e) => { if (e.target.files) void importFiles(e.target.files); e.target.value = ""; }} />
@@ -333,14 +339,16 @@ export function Ideas({ slug }: { slug: string | null }) {
           <PlannerStatus pad={pad} />
           <a href={pad.url} onClick={(e) => { e.preventDefault(); void openUrl(pad.url); }}>{pad.repo}</a>
           {!pad.templateCurrent && !demo && (
-            <button className="link small" onClick={setup} disabled={!!busy}>{busy ? "Updating…" : "Update planner"}</button>
+            <button className="link small" onClick={setup} disabled={!!busy}>{busy ? "Updating…" : pad.plannerInstalled === false ? "Install the planner" : "Update planner"}</button>
           )}
         </div>
       </aside>
       <main className="idea-main">
         {err && <p className="error">{err}</p>}
-        {current ? (
-          <IdeaEditor key={current.slug} pad={pad} idea={current} setPad={setPad} onError={setErr} />
+        {repo ? (
+          <ProjectPage key={repo} name={repo} pad={pad} repos={repos} links={links} onCreate={(title) => create(title, "", [], repo)} onLink={linkIdea} />
+        ) : current ? (
+          <IdeaEditor key={current.slug} pad={pad} idea={current} index={index} setPad={setPad} onError={setErr} />
         ) : (
           <Empty icon="bulb" title="Pick or capture an idea">
             <p className="muted small">Ideas save to GitHub as you type. Plans arrive after the next daily run, or press “Refine now”.</p>
@@ -353,6 +361,11 @@ export function Ideas({ slug }: { slug: string | null }) {
 
 function PlannerStatus({ pad }: { pad: IdeaPad }) {
   const r = pad.lastRun;
+  if (pad.plannerInstalled === false) return <span>Planner: not installed, so no plans yet</span>;
+  if (pad.plannerKey === false) {
+    const add = `${pad.url}/settings/secrets/actions/new`;
+    return <span>Planner: needs an Anthropic API key. <a href={add} title="Name the secret ANTHROPIC_API_KEY" onClick={(e) => { e.preventDefault(); void openUrl(add); }}>Add ANTHROPIC_API_KEY</a></span>;
+  }
   if (!r) return <span>Planner: runs daily (first run pending)</span>;
   const running = r.status !== "completed";
   const ok = r.conclusion === "success";
@@ -385,13 +398,13 @@ function clearDraft(repo: string, slug: string) {
   try { localStorage.removeItem(draftKey(repo, slug)); } catch { /* ignore */ }
 }
 
-function IdeaEditor({ pad, idea, setPad, onError }: {
-  pad: IdeaPad; idea: Idea; setPad: (fn: (p: IdeaPad) => IdeaPad) => void; onError: (m: string | null) => void;
+function IdeaEditor({ pad, idea, index, setPad, onError }: {
+  pad: IdeaPad; idea: Idea; index: Index; setPad: (fn: (p: IdeaPad) => IdeaPad) => void; onError: (m: string | null) => void;
 }) {
   const { token, demo, tracked, update, settings } = useApp();
   const [draft, setDraft] = useState<Idea>(() => {
     const local = readDraft(pad.repo, idea.slug);
-    return local && (local.body !== idea.body || local.title !== idea.title || local.status !== idea.status || local.tags.join() !== idea.tags.join())
+    return local && (local.body !== idea.body || local.title !== idea.title || local.status !== idea.status || local.tags.join() !== idea.tags.join() || local.repo !== idea.repo)
       ? { ...local, sha: idea.sha }
       : idea;
   });
@@ -417,6 +430,7 @@ function IdeaEditor({ pad, idea, setPad, onError }: {
   const latest = useRef(draft);
   latest.current = draft;
   const plan = pad.plans[idea.slug];
+  const link = useMemo(() => linkFor(draft, index), [draft.title, draft.body, draft.tags, draft.repo, index]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // ---- dictation: goes in at the caret, tidied, as one undoable step
   const vocab = useVocabulary(useMemo(() => vocabTexts(pad), [pad.ideas])); // eslint-disable-line react-hooks/exhaustive-deps
@@ -496,7 +510,7 @@ function IdeaEditor({ pad, idea, setPad, onError }: {
       const saved = demo ? { ...d, raw: serialize(d) } : await saveIdea(token!, pad.repo, d);
       setPad((p) => ({ ...p, ideas: p.ideas.map((i) => (i.slug === d.slug ? saved : i)) }));
       setDraft((cur) => ({ ...cur, sha: saved.sha, raw: saved.raw }));
-      if (latest.current.body === d.body && latest.current.title === d.title) {
+      if (serialize(latest.current) === serialize(d)) {
         clearDraft(pad.repo, d.slug);
         setSave("saved");
       } else setSave("dirty");
@@ -626,6 +640,7 @@ function IdeaEditor({ pad, idea, setPad, onError }: {
           />
           <span className={`save-state ${save}`} title="⌘S saves now">{saveLabel}</span>
         </div>
+        <RepoLink idea={draft} plan={plan} link={link} index={index} onChange={(repo) => edit({ repo })} />
         <div className="idea-tabs">
           <div className="seg" role="tablist">
             <button role="tab" aria-selected={tab === "note"} className={tab === "note" ? "on" : ""} onClick={() => setTab("note")}><Icon name="edit" size={13} /> Note</button>
@@ -745,7 +760,7 @@ function IdeaEditor({ pad, idea, setPad, onError }: {
               {planFresh === false && <span className="pill overdue"><Icon name="clock" size={11} /> Idea changed. Refines at the next daily run.</span>}
               {planFresh === true && <span className="pill okp"><Icon name="check" size={11} /> Up to date</span>}
             </div>
-            <button className="btn small" onClick={doRefine} disabled={refining || pad.lastRun?.status === "queued" || pad.lastRun?.status === "in_progress"}>
+            <button className="btn small" onClick={doRefine} disabled={refining || pad.plannerInstalled === false || pad.plannerKey === false || pad.lastRun?.status === "queued" || pad.lastRun?.status === "in_progress"}>
               <Icon name="refresh" size={13} className={refining ? "spin" : ""} /> Refine now
             </button>
           </header>
@@ -771,7 +786,9 @@ function IdeaEditor({ pad, idea, setPad, onError }: {
             </>
           ) : (
             <Empty icon="milestone" title="No plan yet">
-              <p className="muted small">The planner runs every morning and picks up new ideas automatically. Press “Refine now” to plan this one right away (takes about a minute).</p>
+              {pad.plannerInstalled === false || pad.plannerKey === false
+                ? <p className="muted small">The planner isn't ready. The bottom of the idea list says what it needs.</p>
+                : <p className="muted small">The planner runs every morning and picks up new ideas automatically. Press “Refine now” to plan this one right away (takes about a minute).</p>}
             </Empty>
           )}
         </section>
