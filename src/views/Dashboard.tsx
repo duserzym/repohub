@@ -2,7 +2,6 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Empty, Progress, Spinner, Stat } from "../components/bits";
 import { Icon } from "../components/Icon";
-import { Insights } from "../components/Insights";
 import { Drilldown, type DrillKind } from "../components/Drilldown";
 import { RepoCard, RepoRow } from "../components/RepoCard";
 import { categoryOf, UNCATEGORIZED, UNCATEGORIZED_COLOR } from "../lib/categories";
@@ -75,7 +74,7 @@ export function Dashboard({ category, drill: initialDrill = null }: { category: 
   };
 
   const cat = categories.find((c) => c.id === category);
-  const title = category ? (cat?.name ?? (category === UNCATEGORIZED ? "Uncategorized" : "Category")) : "Dashboard";
+  const title = category ? (cat?.name ?? (category === UNCATEGORIZED ? "Uncategorized" : "Category")) : "Overview";
 
   const repos = useMemo(() => {
     let rs = data?.repos ?? [];
@@ -187,8 +186,6 @@ export function Dashboard({ category, drill: initialDrill = null }: { category: 
           onFilter={(t) => { setFilter(t); setDrill(null); }}
         />
       )}
-
-      {data && repos.length > 0 && !filter && <Insights repos={repos} fetchedAt={data.fetchedAt} scoped={!!category} pending={pending} />}
 
       {!category && s && !filter && !pending && (
         <div className="panels">

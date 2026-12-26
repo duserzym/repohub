@@ -1,14 +1,16 @@
 import { useEffect, useState } from "react";
 
-// Tiny hash router: #/  #/c/<category>  #/repo/<owner>/<name>  #/discover  #/teams  #/settings  #/tray
-// Idea Pad: #/ideas/<slug>, or #/ideas/r/<owner>/<name> for a repository's page
+// Tiny hash router: #/  #/repo/<owner>/<name>/<tab>  #/graphs/<graph>  #/ideas/<slug>
+// #/overview  #/c/<category>  #/drill/<kind>  #/discover  #/teams  #/settings  #/tray
 
 export type Route =
+  | { view: "home" }
   | { view: "dashboard"; category: string | null; drill?: string | null }
   | { view: "repo"; nameWithOwner: string; tab: string }
+  | { view: "graphs"; graph: string | null }
   | { view: "discover" }
   | { view: "teams" }
-  | { view: "ideas"; slug: string | null; repo: string | null }
+  | { view: "ideas"; slug: string | null }
   | { view: "settings" }
   | { view: "tray" };
 
@@ -20,32 +22,36 @@ export function parse(hash: string): Route {
     case "drill":
       return { view: "dashboard", category: null, drill: parts[1] ?? null };
     case "repo":
-      return { view: "repo", nameWithOwner: `${parts[1]}/${parts[2]}`, tab: parts[3] ?? "overview" };
+      return { view: "repo", nameWithOwner: `${parts[1]}/${parts[2]}`, tab: parts[3] ?? "structure" };
+    case "overview":
+      return { view: "dashboard", category: null };
+    case "graphs":
+      return { view: "graphs", graph: parts[1] ?? null };
     case "discover":
       return { view: "discover" };
     case "teams":
       return { view: "teams" };
     case "ideas":
-      if (parts[1] === "r" && parts[2] && parts[3]) return { view: "ideas", slug: null, repo: `${parts[2]}/${parts[3]}` };
-      return { view: "ideas", slug: parts[1] ?? null, repo: null };
+      return { view: "ideas", slug: parts[1] ?? null };
     case "settings":
       return { view: "settings" };
     case "tray":
       return { view: "tray" };
     default:
-      return { view: "dashboard", category: null };
+      return { view: "home" };
   }
 }
 
 export const href = {
   home: () => "#/",
+  overview: () => "#/overview",
+  graphs: (id?: string) => (id ? `#/graphs/${id}` : "#/graphs"),
   category: (id: string) => `#/c/${encodeURIComponent(id)}`,
   drill: (kind: string) => `#/drill/${kind}`,
-  repo: (nwo: string, tab?: string) => `#/repo/${nwo}${tab && tab !== "overview" ? `/${tab}` : ""}`,
+  repo: (nwo: string, tab?: string) => `#/repo/${nwo}${tab && tab !== "structure" ? `/${tab}` : ""}`,
   discover: () => "#/discover",
   teams: () => "#/teams",
   ideas: (slug?: string) => (slug ? `#/ideas/${slug}` : "#/ideas"),
-  project: (nwo: string) => `#/ideas/r/${nwo}`,
   settings: () => "#/settings",
 };
 

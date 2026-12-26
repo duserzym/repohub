@@ -2,10 +2,12 @@ import { useMemo, useState } from "react";
 import { categoryOf, UNCATEGORIZED, UNCATEGORIZED_COLOR } from "../lib/categories";
 import { isOverdue, repoProgress } from "../lib/format";
 import { href } from "../lib/router";
+import { useProjects } from "../lib/projects";
 import { useApp } from "../lib/state";
 import type { Repo } from "../lib/types";
-import { ChartCard, Donut, Heatmap, ProgressBars, StackedColumns, StatusMeter, Timeline } from "./charts";
-import { Icon } from "./Icon";
+import { ChartCard, Donut, Heatmap, ProgressBars, StackedColumns, StatusMeter, Timeline } from "../components/charts";
+import { Empty, Spinner } from "../components/bits";
+import { Icon } from "../components/Icon";
 
 const RANGES = [4, 8, 12] as const;
 
@@ -24,11 +26,44 @@ function save(k: string, v: string) {
   }
 }
 
-/** Charts for the dashboard (all repos) or one category. Every mark links to its repo or category. */
-export function Insights({ repos, fetchedAt, scoped, pending }: { repos: Repo[]; fetchedAt: string; scoped: boolean; pending?: boolean }) {
+const GRAPHS = [
+  { id: "commits", label: "Commits per week", question: "How much is happening?" },
+  { id: "heatmap", label: "Activity heatmap", question: "Where is the work going?" },
+  { id: "progress", label: "Progress by project", question: "How far along is each one?" },
+  { id: "work", label: "Open work", question: "Where is it piling up?" },
+  { id: "milestones", label: "Milestone timeline", question: "What is due next?" },
+  { id: "ci", label: "CI health", question: "Is anything broken?" },
+] as const;
+
+/** One graph at a time. Every mark links to its project or category. */
+export function Graphs({ graph }: { graph: string | null }) {
+  const { query, groups } = useProjects();
+  const [category, setCategory] = useState("");
+  const g = GRAPHS.find((x) => x.id === graph) ?? GRAPHS[0];
+  const repos = category ? groups.find((x) => x.id === category)?.repos ?? [] : query.data?.repos ?? [];
+  const pending = !query.data || query.data.repos.some((r) => r.enriched === false);
+  return (
+    <div className="page graphs">
+      <nav className="graph-tabs" aria-label="Graphs">
+        {GRAPHS.map((x) => <a key={x.id} className={x.id === g.id ? "on" : ""} aria-current={x.id === g.id ? "page" : undefined} href={href.graphs(x.id)}>{x.label}</a>)}
+      </nav>
+      <header className="graph-head">
+        <h1>{g.question}</h1>
+        <select className="input" value={category} onChange={(e) => setCategory(e.target.value)} aria-label="Projects to include">
+          <option value="">All projects</option>
+          {groups.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
+        </select>
+      </header>
+      {pending ? <div className="center-fill"><Spinner /> <span className="muted">Loading activity, milestones and builds…</span></div>
+        : !repos.length ? <Empty icon="folder" title="No projects yet" />
+          : <Graph id={g.id} repos={repos} fetchedAt={query.data!.fetchedAt} scoped={!!category} />}
+    </div>
+  );
+}
+
+function Graph({ id, repos, fetchedAt, scoped }: { id: (typeof GRAPHS)[number]["id"]; repos: Repo[]; fetchedAt: string; scoped: boolean }) {
   const { categories, assignments } = useApp();
   const [weeks, setWeeks] = useState<number>(() => +pref("viz-weeks", "12") || 12);
-  const [open, setOpen] = useState(() => pref("viz-open", "1") === "1");
 
   const cats = useMemo(
     () => [...categories, { id: UNCATEGORIZED, name: "Uncategorized", color: UNCATEGORIZED_COLOR, keywords: [] }],
@@ -59,7 +94,7 @@ export function Insights({ repos, fetchedAt, scoped, pending }: { repos: Repo[];
       .map((r) => ({ r, sum: slice(r).reduce((a, b) => a + b, 0) }))
       .filter((x) => x.sum > 0)
       .sort((a, b) => b.sum - a.sum)
-      .slice(0, 10)
+      .slice(0, 15)
       .map(({ r }) => ({ id: r.id, name: r.name, color: catOf(r).color, values: slice(r), href: href.repo(r.nameWithOwner, "commits") }));
 
     const work = cats
@@ -86,7 +121,7 @@ export function Insights({ repos, fetchedAt, scoped, pending }: { repos: Repo[];
       .map((r) => ({ r, p: repoProgress(r) }))
       .filter((x) => x.p)
       .sort((a, b) => b.p!.pct - a.p!.pct)
-      .slice(0, 8)
+      .slice(0, 15)
       .map(({ r, p }) => ({
         id: r.id,
         name: r.name,
@@ -123,104 +158,83 @@ export function Insights({ repos, fetchedAt, scoped, pending }: { repos: Repo[];
     return { labels, series, heat, donut, progress, milestones, undated, ci };
   }, [repos, weeks, fetchedAt, cats, categories, assignments, scoped]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const toggle = () => {
-    setOpen((o) => {
-      save("viz-open", o ? "0" : "1");
-      return !o;
-    });
-  };
-
-  return (
-    <section className="section insights">
-      <div className="insights-bar">
-        <h2 className="section-title"><Icon name="activity" size={14} /> Insights</h2>
-        {open && (
-          <div className="seg text" role="group" aria-label="Activity range">
-            {RANGES.map((r) => (
-              <button key={r} className={weeks === r ? "on" : ""} onClick={() => { setWeeks(r); save("viz-weeks", String(r)); }}>
-                {r} wk
-              </button>
-            ))}
-          </div>
-        )}
-        <span className="grow" />
-        <button className="btn ghost small" onClick={toggle}>{open ? "Hide charts" : "Show charts"}</button>
-      </div>
-
-      {open && pending && (
-        <div className="card panel viz-pending">
-          <span className="spinner" /> Loading commit activity, milestones and CI for your repositories… charts appear in a moment.
-        </div>
-      )}
-
-      {open && !pending && (
-        <div className="viz-grid">
-          <ChartCard
-            className="span-8"
-            title="Commits per week"
-            subtitle={`Last ${weeks} weeks${scoped ? "" : ", stacked by category"}`}
-            legend={data.series.map((s) => ({ label: s.name, color: s.color }))}
-            table={{ columns: ["Week of", ...data.series.map((s) => s.name), "Total"], rows: data.labels.map((l, i) => [l, ...data.series.map((s) => s.values[i]), data.series.reduce((a, s) => a + s.values[i], 0)]) }}
-          >
-            {data.series.length ? <StackedColumns series={data.series} labels={data.labels} /> : <p className="muted small">No commits in this range.</p>}
-          </ChartCard>
-
-          <ChartCard
-            className="span-4"
-            title={scoped ? "Open work by repository" : "Open work by category"}
-            subtitle="Open issues + pull requests"
-            table={{ columns: [scoped ? "Repository" : "Category", "Open", "Detail"], rows: data.donut.map((s) => [s.label, s.value, s.detail ?? ""]) }}
-          >
-            {data.donut.length ? (
-              <Donut segments={data.donut} center={String(data.donut.reduce((a, s) => a + s.value, 0))} centerLabel="open items" />
-            ) : <p className="muted small">No open issues or PRs.</p>}
-          </ChartCard>
-
-          <ChartCard
-            className="span-6"
-            title="Activity heatmap"
-            subtitle={`Most active repositories · commits per week`}
-            table={{ columns: ["Repository", ...data.labels], rows: data.heat.map((h) => [h.name, ...h.values]) }}
-          >
-            {data.heat.length ? <Heatmap rows={data.heat} labels={data.labels} /> : <p className="muted small">No activity in this range.</p>}
-          </ChartCard>
-
-          <ChartCard
-            className="span-6"
-            title="Progress by project"
-            subtitle="Nearest milestone, otherwise issues closed"
-            table={{ columns: ["Repository", "Measure", "Progress"], rows: data.progress.map((p) => [p.name, p.sub, `${p.pct}%`]) }}
-          >
-            {data.progress.length ? <ProgressBars items={data.progress} /> : <p className="muted small">Add milestones or issues on GitHub to track progress.</p>}
-          </ChartCard>
-
-          <ChartCard
-            className="span-8"
-            title="Milestone timeline"
-            subtitle={`Due dates from 30 days ago to 4 months ahead${data.undated ? ` · ${data.undated} without a due date` : ""}`}
-            legend={[
-              ...cats.filter((c) => data.milestones.some((m) => m.color === c.color)).map((c) => ({ label: c.name, color: c.color, shape: "dot" as const })),
-              ...(data.milestones.some((m) => m.overdue) ? [{ label: "Overdue", color: "var(--status-critical)", shape: "dot" as const }] : []),
-            ]}
-            table={{ columns: ["Repository", "Milestone", "Due", "Progress", "Status"], rows: [...data.milestones].sort((a, b) => +new Date(a.due) - +new Date(b.due)).map((m) => [m.repo, m.title, new Date(m.due).toLocaleDateString(), `${m.pct}%`, m.overdue ? "overdue" : "on track"]) }}
-          >
-            {data.milestones.length ? <Timeline items={data.milestones} /> : <p className="muted small">No milestones with due dates.</p>}
-          </ChartCard>
-
-          <ChartCard
-            className="span-4"
-            title="CI health"
-            subtitle="Latest checks on each default branch"
-            table={{ columns: ["Status", "Repositories"], rows: data.ci.map((c) => [c.label, c.value]) }}
-          >
-            <StatusMeter parts={data.ci} />
-            <CiByGroup repos={repos} groupOf={(r) => catOf(r)} />
-            <CiList repos={repos} />
-          </ChartCard>
-        </div>
-      )}
-    </section>
+  const range = (
+    <div className="seg text graph-range" role="group" aria-label="Weeks to show">
+      {RANGES.map((r) => (
+        <button key={r} className={weeks === r ? "on" : ""} aria-pressed={weeks === r} onClick={() => { setWeeks(r); save("viz-weeks", String(r)); }}>{r} weeks</button>
+      ))}
+    </div>
   );
+
+  switch (id) {
+    case "commits":
+      return <>{range}
+        <ChartCard
+          title="Commits per week"
+          subtitle={`Last ${weeks} weeks${scoped ? "" : ", stacked by category"}`}
+          legend={data.series.map((s) => ({ label: s.name, color: s.color }))}
+          table={{ columns: ["Week of", ...data.series.map((s) => s.name), "Total"], rows: data.labels.map((l, i) => [l, ...data.series.map((s) => s.values[i]), data.series.reduce((a, s) => a + s.values[i], 0)]) }}
+        >
+          {data.series.length ? <StackedColumns series={data.series} labels={data.labels} height={340} /> : <p className="muted small">No commits in this range.</p>}
+        </ChartCard></>;
+    case "heatmap":
+      return <>{range}
+        <ChartCard
+          title="Activity heatmap"
+          subtitle={`Most active repositories · commits per week`}
+          table={{ columns: ["Repository", ...data.labels], rows: data.heat.map((h) => [h.name, ...h.values]) }}
+        >
+          {data.heat.length ? <Heatmap rows={data.heat} labels={data.labels} /> : <p className="muted small">No activity in this range.</p>}
+        </ChartCard></>;
+    case "progress":
+      return (
+        <ChartCard
+          title="Progress by project"
+          subtitle="Nearest milestone, otherwise issues closed"
+          table={{ columns: ["Repository", "Measure", "Progress"], rows: data.progress.map((p) => [p.name, p.sub, `${p.pct}%`]) }}
+        >
+          {data.progress.length ? <ProgressBars items={data.progress} /> : <p className="muted small">Add milestones or issues on GitHub to track progress.</p>}
+        </ChartCard>
+      );
+    case "work":
+      return (
+        <ChartCard
+          title={scoped ? "Open work by repository" : "Open work by category"}
+          subtitle="Open issues + pull requests"
+          table={{ columns: [scoped ? "Repository" : "Category", "Open", "Detail"], rows: data.donut.map((s) => [s.label, s.value, s.detail ?? ""]) }}
+        >
+          {data.donut.length ? (
+            <Donut segments={data.donut} center={String(data.donut.reduce((a, s) => a + s.value, 0))} centerLabel="open items" />
+          ) : <p className="muted small">No open issues or PRs.</p>}
+        </ChartCard>
+      );
+    case "milestones":
+      return (
+        <ChartCard
+          title="Milestone timeline"
+          subtitle={`Due dates from 30 days ago to 4 months ahead${data.undated ? ` · ${data.undated} without a due date` : ""}`}
+          legend={[
+            ...cats.filter((c) => data.milestones.some((m) => m.color === c.color)).map((c) => ({ label: c.name, color: c.color, shape: "dot" as const })),
+            ...(data.milestones.some((m) => m.overdue) ? [{ label: "Overdue", color: "var(--status-critical)", shape: "dot" as const }] : []),
+          ]}
+          table={{ columns: ["Repository", "Milestone", "Due", "Progress", "Status"], rows: [...data.milestones].sort((a, b) => +new Date(a.due) - +new Date(b.due)).map((m) => [m.repo, m.title, new Date(m.due).toLocaleDateString(), `${m.pct}%`, m.overdue ? "overdue" : "on track"]) }}
+        >
+          {data.milestones.length ? <Timeline items={data.milestones} /> : <p className="muted small">No milestones with due dates.</p>}
+        </ChartCard>
+      );
+    case "ci":
+      return (
+        <ChartCard
+          title="CI health"
+          subtitle="Latest checks on each default branch"
+          table={{ columns: ["Status", "Repositories"], rows: data.ci.map((c) => [c.label, c.value]) }}
+        >
+          <StatusMeter parts={data.ci} />
+          <CiByGroup repos={repos} groupOf={(r) => catOf(r)} />
+          <CiList repos={repos} />
+        </ChartCard>
+      );
+  }
 }
 
 const isBad = (r: Repo) => r.ci === "FAILURE" || r.ci === "ERROR";

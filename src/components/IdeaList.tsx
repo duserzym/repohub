@@ -1,4 +1,3 @@
-import { useState } from "react";
 import type { Idea, IdeaPad, IdeaStatus } from "../lib/ideas";
 import type { IdeaLink } from "../lib/links";
 import { href } from "../lib/router";
@@ -8,14 +7,12 @@ import { Icon } from "./Icon";
 
 type Props = {
   pad: IdeaPad; ideas: Idea[]; links: Map<string, IdeaLink>; repos: Repo[]; filter: string;
-  slug: string | null; repo: string | null; statusLabel(s: IdeaStatus): string;
+  slug: string | null; statusLabel(s: IdeaStatus): string;
 };
 
 /** Idea Pad navigation: repositories with their ideas underneath, then ideas without one. */
-export function IdeaList({ pad, ideas, links, repos, filter, slug, repo, statusLabel }: Props) {
-  const [all, setAll] = useState(false);
-  const f = filter.trim().toLowerCase();
-  const same = (a: string, b: string | null) => a.toLowerCase() === b?.toLowerCase();
+export function IdeaList({ pad, ideas, links, repos, filter, slug, statusLabel }: Props) {
+  const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
 
   const linked = new Map<string, Idea[]>();
   const loose: Idea[] = [];
@@ -24,11 +21,6 @@ export function IdeaList({ pad, ideas, links, repos, filter, slug, repo, statusL
     if (!r) loose.push(i);
     else linked.set(r, [...(linked.get(r) ?? []), i]);
   }
-  // Counted over every idea, so a search doesn't list a repository twice.
-  const withIdeas = new Set([...links.values()].map((l) => l.repo?.toLowerCase()));
-  const others = repos.filter((r) => (f ? r.nameWithOwner.toLowerCase().includes(f) && ![...linked.keys()].some((k) => same(k, r.nameWithOwner)) : !withIdeas.has(r.nameWithOwner.toLowerCase())));
-  const showOthers = !!f || all;
-
   const ideaRow = (i: Idea) => {
     const link = links.get(i.slug);
     return (
@@ -49,7 +41,7 @@ export function IdeaList({ pad, ideas, links, repos, filter, slug, repo, statusL
   const repoRow = (name: string) => {
     const r = repos.find((x) => same(x.nameWithOwner, name));
     return (
-      <a className={`repo-item${same(name, repo) ? " on" : ""}`} href={href.project(name)} title={name}>
+      <a className="repo-item" href={href.repo(name)} title={`Open ${name}`}>
         {r ? <RepoIcon repo={r} size={20} /> : <Icon name="folder" size={16} />}
         <strong className="truncate">{name.split("/")[1]}</strong>
       </a>
@@ -67,17 +59,7 @@ export function IdeaList({ pad, ideas, links, repos, filter, slug, repo, statusL
       ))}
       {loose.length > 0 && <h4>Ideas without a repository</h4>}
       <ul>{loose.map(ideaRow)}</ul>
-      {others.length > 0 && (
-        <>
-          {f ? <h4>Other repositories</h4> : (
-            <button className="nav-more" onClick={() => setAll((v) => !v)} aria-expanded={all}>
-              <Icon name="chevron" size={12} className={all ? "rot90" : ""} /> Other repositories <span className="count">{others.length}</span>
-            </button>
-          )}
-          {showOthers && others.map((r) => <div key={r.id}>{repoRow(r.nameWithOwner)}</div>)}
-        </>
-      )}
-      {!ideas.length && !(f && others.length) && <p className="small muted pad-empty">{f ? "No matches." : "No ideas yet. Type one above, or drop .md files here."}</p>}
+      {!ideas.length && <p className="small muted pad-empty">{filter.trim() ? "No matches." : "No ideas yet. Type one above, or drop .md files here."}</p>}
     </div>
   );
 }

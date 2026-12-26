@@ -41,6 +41,8 @@ export interface IdeaPad {
   branch: string;
   ideas: Idea[];
   plans: Record<string, Plan>;
+  /** Plans of existing repositories, by `planKey` (see structure.ts) */
+  projects?: Record<string, { sha: string | null; raw: string }>;
   lastRun: { status: string; conclusion: string | null; url: string; createdAt: string } | null;
   templateCurrent: boolean;
   /** false when the daily workflow file is missing, so plans never arrive */
@@ -144,6 +146,7 @@ query Pad($owner: String!, $name: String!) {
     url defaultBranchRef { name }
     ideas: object(expression: "HEAD:ideas") { ... on Tree { entries { name oid object { ... on Blob { text } } } } }
     plans: object(expression: "HEAD:plans") { ... on Tree { entries { name object { ... on Blob { text } } } } }
+    projects: object(expression: "HEAD:projects") { ... on Tree { entries { name oid object { ... on Blob { text } } } } }
     script: object(expression: "HEAD:scripts/refine.mjs") { ... on Blob { text } }
     workflow: object(expression: "HEAD:.github/workflows/refine-plans.yml") { id }
   }
@@ -167,6 +170,9 @@ export async function loadPad(token: string, login: string): Promise<IdeaPad | n
       plans[slug] = toPlan(slug, e.object.text);
     }
   }
+  const projects: NonNullable<IdeaPad["projects"]> = {};
+  for (const e of r.projects?.entries ?? [])
+    if (e.name.endsWith(".md") && typeof e.object?.text === "string") projects[e.name.replace(/\.md$/, "")] = { sha: e.oid, raw: e.object.text.replace(/\r\n/g, "\n") };
   const runs = await api<any>(token, `/repos/${login}/${IDEAS_REPO}/actions/workflows/refine-plans.yml/runs?per_page=1`).catch(() => null);
   const key = await api<any>(token, `/repos/${login}/${IDEAS_REPO}/actions/secrets/ANTHROPIC_API_KEY`).catch(() => null);
   const run = runs?.status === 200 ? runs.data.workflow_runs?.[0] : null;
@@ -176,6 +182,7 @@ export async function loadPad(token: string, login: string): Promise<IdeaPad | n
     branch: r.defaultBranchRef?.name ?? "main",
     ideas: ideas.sort((a, b) => (b.created || "").localeCompare(a.created || "")),
     plans,
+    projects,
     lastRun: run ? { status: run.status, conclusion: run.conclusion, url: run.html_url, createdAt: run.created_at } : null,
     plannerInstalled: !!r.workflow,
     plannerKey: key?.status === 200 ? true : key?.status === 404 ? false : undefined,
@@ -251,13 +258,23 @@ export async function saveIdea(token: string, repo: string, idea: Idea): Promise
   return { ...idea, sha, raw };
 }
 
-export async function deleteIdea(token: string, repo: string, idea: Idea) {
-  if (!idea.sha) return;
-  const res = await api<any>(token, `/repos/${repo}/contents/ideas/${idea.slug}.md`, {
-    method: "DELETE",
-    body: JSON.stringify({ message: `Remove idea: ${idea.title}`, sha: idea.sha }),
-  });
+async function deleteFile(token: string, repo: string, path: string, message: string, sha: string) {
+  const res = await api<any>(token, `/repos/${repo}/contents/${path}`, { method: "DELETE", body: JSON.stringify({ message, sha }) });
   if (res.status >= 300) throw new Error(res.data?.message ?? `GitHub ${res.status}`);
+}
+
+export async function deleteIdea(token: string, repo: string, idea: Idea) {
+  if (idea.sha) await deleteFile(token, repo, `ideas/${idea.slug}.md`, `Remove idea: ${idea.title}`, idea.sha);
+}
+
+/** Saves a repository's plan (`raw` null removes it) and returns the new file's sha. */
+export async function saveProjectPlan(token: string, padRepo: string, key: string, raw: string | null, sha: string | null): Promise<string | null> {
+  const path = `projects/${key}.md`;
+  if (raw !== null) return putFile(token, padRepo, path, raw, `Update plan: ${key.split("--").slice(1).join("--")}`, sha);
+  const cur = await api<any>(token, `/repos/${padRepo}/contents/${path}`);
+  if (cur.status === 200) await deleteFile(token, padRepo, path, `Remove plan: ${key.split("--").slice(1).join("--")}`, cur.data.sha);
+  else if (cur.status !== 404) throw new Error(cur.data?.message ?? `GitHub ${cur.status}`);
+  return null;
 }
 
 /** Starts the planner now instead of waiting for the daily run. */
